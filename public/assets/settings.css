@@ -106,6 +106,20 @@
   margin-block-end: var(--space-sm);
 }
 
+.settings-stock-bulk {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-block-end: var(--space-sm);
+}
+
+.settings-stock-bulk output { font-size: var(--text-sm); }
+.settings-stock-bulk .btn:disabled { opacity: 0.55; cursor: not-allowed; }
+.settings-stock-table .settings-stock-select { width: 1%; text-align: center; }
+.settings-stock-select input { margin: 0; vertical-align: middle; }
+.settings-stock-table tbody tr:has(.settings-stock-select input:checked) { --row-background: var(--color-accent-soft); }
+
 .settings-logs {
   max-height: 32rem;
   overflow: auto;

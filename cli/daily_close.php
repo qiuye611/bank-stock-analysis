@@ -7,6 +7,7 @@ use Bank\Data\EastMoney;
 use Bank\Data\Pipeline;
 use Bank\Db;
 use Bank\Logger;
+use Bank\Push\DingTalk;
 use Bank\Settings;
 
 $options = array_slice($argv, 1);
@@ -71,17 +72,28 @@ try {
         ]);
         exit(0);
     }
-    if ($lastSuccess === $date && (new EastMoney($db))->closeCoverage($date, $suspended)['ready']) {
-        exit(0);
-    }
-
-    $pipeline = new Pipeline($db, $settings, new Logger($db));
-    $report = $pipeline->run(['quotes', 'factors', 'signals', 'narrative', 'health'], $say, $date, $suspended);
-    if ($report['coverage']['ready']) {
+    $logger = new Logger($db);
+    $report = [];
+    if ($lastSuccess !== $date || !(new EastMoney($db))->closeCoverage($date, $suspended)['ready']) {
+        $pipeline = new Pipeline($db, $settings, $logger);
+        $report = $pipeline->run(['quotes', 'factors', 'signals', 'narrative', 'health'], $say, $date, $suspended);
+        if (!$report['coverage']['ready']) {
+            $print($report);
+            exit(2);
+        }
         $settings->set('data.close_last_success', $date);
     }
-    $print($report);
-    exit($report['coverage']['ready'] ? 0 : 2);
+    if ($settings->enabled('dingtalk.enabled')) {
+        $delivery = (new DingTalk($db, $settings))->publish($date);
+        if ($delivery['sent'] || $delivery['failed']) {
+            $report['dingtalk'] = $delivery;
+            $logger->write('push', 'dingtalk', $delivery['failed'] ? 'error' : 'ok', json_encode($delivery, JSON_UNESCAPED_UNICODE));
+        }
+    }
+    if ($report) {
+        $print($report);
+    }
+    exit(0);
 } catch (Throwable $e) {
     fwrite(STDERR, date('Y-m-d H:i:s') . ' ' . $e->getMessage() . PHP_EOL);
     exit(1);

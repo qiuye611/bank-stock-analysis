@@ -14,6 +14,7 @@
         <form method="post" class="inline"><input type="hidden" name="action" value="run_pipeline"><input type="hidden" name="steps" value="all"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn">后台拉取并计算</button></form>
         <form method="post" class="inline"><input type="hidden" name="action" value="recalc"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">仅重算指标与信号</button></form>
         <form method="post" class="inline"><input type="hidden" name="action" value="test_push"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">测试飞书</button></form>
+        <form method="post" class="inline"><input type="hidden" name="action" value="test_dingtalk"><input type="hidden" name="dingtalk_csrf" value="<?= e($dingTalkCsrf) ?>"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">测试钉钉</button></form>
         <form method="post" class="inline"><input type="hidden" name="action" value="backup"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">导出 SQL</button></form>
       </div>
       <form method="post" class="inline settings-demo"><input type="hidden" name="action" value="run_pipeline"><input type="hidden" name="steps" value="demo,factors,signals,narrative,health"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">写入演示行情并计算</button></form>
@@ -21,6 +22,7 @@
   </section>
   <form method="post" class="settings">
     <input type="hidden" name="action" value="save_settings">
+    <input type="hidden" name="dingtalk_csrf" value="<?= e($dingTalkCsrf) ?>">
     <input type="hidden" name="back" value="index.php?page=settings&date=<?= e($asOf) ?>&scope=<?= e($scope) ?>">
     <div class="settings-columns">
       <div class="settings-column">
@@ -50,6 +52,21 @@
             <label class="check"><input type="checkbox" name="settings[feishu.push_daily]" <?= $s->enabled('feishu.push_daily', true) ? 'checked' : '' ?>> 每日摘要</label>
             <label class="check"><input type="checkbox" name="settings[feishu.push_risk]" <?= $s->enabled('feishu.push_risk', true) ? 'checked' : '' ?>> 组合预警</label>
             <label class="check"><input type="checkbox" name="settings[feishu.merge]" <?= $s->enabled('feishu.merge', true) ? 'checked' : '' ?>> 合并为一条</label>
+          </div>
+        </section>
+        <section class="panel">
+          <header><h2>钉钉机器人</h2></header>
+          <div class="settings-fields">
+            <label class="settings-wide">Webhook<input type="password" name="dingtalk[webhook]" placeholder="<?= $val('dingtalk.webhook') !== '' ? '已配置，留空保留' : '粘贴群自定义机器人 Webhook' ?>" autocomplete="new-password"></label>
+            <label class="settings-wide">加签密钥<input type="password" name="dingtalk[secret]" placeholder="<?= $val('dingtalk.secret') !== '' ? '已配置，留空保留' : '钉钉安全设置中的 SEC 密钥' ?>" autocomplete="new-password"></label>
+          </div>
+          <div class="settings-checks">
+            <?php foreach (['enabled' => '启用钉钉推送', 'push_executable' => '可执行信号', 'push_observe' => '观察信号', 'push_daily' => '每日摘要', 'push_risk' => '组合预警'] as $flag => $label): ?>
+              <label class="check"><input type="checkbox" name="dingtalk[<?= e($flag) ?>]" value="1" <?= $s->enabled('dingtalk.' . $flag) ? 'checked' : '' ?>> <?= e($label) ?></label>
+            <?php endforeach; ?>
+            <?php if ($val('dingtalk.secret') !== ''): ?>
+              <label class="check"><input type="checkbox" name="dingtalk[clear_secret]" value="1"> 清除已保存的加签密钥</label>
+            <?php endif; ?>
           </div>
         </section>
         <section class="panel">
@@ -107,12 +124,28 @@
         <select name="board_type"><option>国有大行</option><option>股份行</option><option>城商行</option><option>农商行</option></select>
         <button class="btn ghost">添加</button>
       </form>
+      <form method="post" id="stock-bulk-form" class="settings-stock-bulk">
+        <input type="hidden" name="action" value="stock_bulk">
+        <input type="hidden" name="csrf" value="<?= e($stockPoolCsrf) ?>">
+        <input type="hidden" name="back" value="index.php?page=settings&date=<?= e($asOf) ?>&scope=<?= e($scope) ?>">
+        <button class="btn ghost" type="submit" name="enabled" value="1">批量启用</button>
+        <button class="btn ghost" type="submit" name="enabled" value="0">批量停用</button>
+        <output class="muted num" data-stock-count hidden></output>
+      </form>
       <div class="table-wrap">
-        <table class="grid">
-          <thead><tr><th>代码</th><th>名称</th><th>类型</th><th>启用</th></tr></thead>
+        <table class="grid settings-stock-table">
+          <thead><tr>
+            <th scope="col" class="settings-stock-select">
+              <input type="checkbox" id="stock-select-all" aria-label="全选股票" title="全选股票" disabled>
+            </th>
+            <th scope="col">代码</th><th scope="col">名称</th><th scope="col">类型</th><th scope="col">启用</th>
+          </tr></thead>
           <tbody>
           <?php foreach ($stocks as $stock): if ((int) $stock['is_index'] === 1) continue; ?>
             <tr>
+              <td class="settings-stock-select">
+                <input type="checkbox" name="codes[]" form="stock-bulk-form" value="<?= e($stock['ts_code']) ?>" aria-label="选择 <?= e($stock['name']) ?>（<?= e($stock['ts_code']) ?>）">
+              </td>
               <td class="num"><?= e($stock['ts_code']) ?></td>
               <td><?= e($stock['name']) ?></td>
               <td><?= e($stock['board_type']) ?></td>

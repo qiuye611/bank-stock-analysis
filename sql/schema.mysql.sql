@@ -179,6 +179,11 @@ CREATE TABLE IF NOT EXISTS feishu_push_tasks (
   created_at DATETIME, sent_at DATETIME
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 
+CREATE TABLE IF NOT EXISTS dingtalk_push_tasks (
+  trade_date DATE NOT NULL PRIMARY KEY, payload MEDIUMTEXT NOT NULL, status VARCHAR(16) NOT NULL,
+  attempts INT NOT NULL DEFAULT 0, next_retry_at DATETIME NOT NULL, last_error VARCHAR(255), sent_at DATETIME
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
 CREATE TABLE IF NOT EXISTS deepseek_narratives (
   id BIGINT PRIMARY KEY AUTO_INCREMENT,
   kind VARCHAR(16), ref_key VARCHAR(80), trade_date DATE, content_json JSON,

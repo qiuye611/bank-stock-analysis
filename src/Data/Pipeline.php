@@ -8,6 +8,7 @@ use Bank\Db;
 use Bank\Factors\Calculator;
 use Bank\Health\Monitor;
 use Bank\Logger;
+use Bank\Push\DingTalk;
 use Bank\Push\Feishu;
 use Bank\Settings;
 use Bank\Signal\Engine;
@@ -114,6 +115,12 @@ final class Pipeline
                 $report['queued'] = $feishu->enqueueDaily($last);
                 $report['push'] = $feishu->sendPending();
                 $this->logger->info('push', 'feishu', json_encode($report['push'], JSON_UNESCAPED_UNICODE));
+                if ($this->settings->enabled('dingtalk.enabled')) {
+                    $say('推送钉钉机器人');
+                    $report['dingtalk'] = (new DingTalk($this->db, $this->settings))->publish($last);
+                    $delivery = $report['dingtalk'];
+                    $this->logger->write('push', 'dingtalk', $delivery['failed'] ? 'error' : 'ok', json_encode($delivery, JSON_UNESCAPED_UNICODE));
+                }
             }
             $this->status('done', $report);
             $say('完成');

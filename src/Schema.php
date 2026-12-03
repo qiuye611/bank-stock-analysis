@@ -54,6 +54,13 @@ final class Schema
             'feishu.push_daily' => '1',
             'feishu.push_risk' => '1',
             'feishu.merge' => '1',
+            'dingtalk.enabled' => '0',
+            'dingtalk.webhook' => '',
+            'dingtalk.secret' => '',
+            'dingtalk.push_executable' => '1',
+            'dingtalk.push_observe' => '0',
+            'dingtalk.push_daily' => '1',
+            'dingtalk.push_risk' => '1',
             'deepseek.key' => '',
             'deepseek.model' => 'deepseek-chat',
             'deepseek.enabled' => '0',
@@ -247,6 +254,10 @@ final class Schema
                 msg_type TEXT, payload TEXT, status TEXT, attempts INTEGER NOT NULL DEFAULT 0,
                 max_attempts INTEGER NOT NULL DEFAULT 3, next_retry_at TEXT, last_error TEXT,
                 created_at TEXT, sent_at TEXT
+            )',
+            'CREATE TABLE IF NOT EXISTS dingtalk_push_tasks (
+                trade_date DATE NOT NULL PRIMARY KEY, payload MEDIUMTEXT NOT NULL, status VARCHAR(16) NOT NULL,
+                attempts INTEGER NOT NULL DEFAULT 0, next_retry_at DATETIME NOT NULL, last_error VARCHAR(255), sent_at DATETIME
             )',
             'CREATE TABLE IF NOT EXISTS deepseek_narratives (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,

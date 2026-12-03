@@ -140,8 +140,8 @@ function drawStock(code, freq) {
 function mountChart(el, candles, markers, levels, lines) {
   el.innerHTML = '';
   const chart = LightweightCharts.createChart(el, chartOptions(el));
-  const rise = tokenColor('--color-rise');
-  const fall = tokenColor('--color-fall');
+  const rise = tokenColor('--color-error');
+  const fall = tokenColor('--color-success');
   const series = chart.addCandlestickSeries({
     upColor: rise, downColor: fall, borderUpColor: rise, borderDownColor: fall, wickUpColor: rise, wickDownColor: fall,
   });

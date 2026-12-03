@@ -34,7 +34,7 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
 <meta name="description" content="银行股波段条件的研究记录，价格带与信号由本地规则计算，不构成投资建议。">
 <link rel="stylesheet" href="assets/app.css?v=20261203-1">
 <?php if ($page === 'settings'): ?>
-<link rel="stylesheet" href="assets/settings.css?v=1">
+<link rel="stylesheet" href="assets/settings.css?v=2">
 <?php endif; ?>
 </head>
 <body>
@@ -94,6 +94,9 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
   <a class="<?= $page === 'trading' ? 'active' : '' ?>" href="<?= e($href('trading')) ?>">交易</a>
   <a href="<?= e($href('settings')) ?>">更多</a>
 </nav>
-<script src="assets/app.js"></script>
+<script src="assets/app.js?v=2"></script>
+<?php if ($page === 'settings'): ?>
+<script src="assets/stock-pool.js?v=1"></script>
+<?php endif; ?>
 </body>
 </html>

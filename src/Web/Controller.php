@@ -7,6 +7,7 @@ use Bank\Backtest\Runner;
 use Bank\Data\Pipeline;
 use Bank\Db;
 use Bank\Indicators\Ta;
+use Bank\Push\DingTalk;
 use Bank\Push\Feishu;
 use Bank\Risk\Tax;
 use Bank\Settings;
@@ -381,6 +382,8 @@ final class Controller
             'stocks' => $stocks,
             'status' => $status,
             'settings' => $this->settings,
+            'stockPoolCsrf' => $_SESSION['stock_pool_csrf'] ??= bin2hex(random_bytes(24)),
+            'dingTalkCsrf' => $_SESSION['dingtalk_csrf'] ??= bin2hex(random_bytes(24)),
         ]);
     }
 
@@ -399,6 +402,7 @@ final class Controller
                 'run_pipeline' => $this->launchPipeline((string) ($_POST['steps'] ?? 'all')),
                 'recalc' => $this->recalc(),
                 'test_push' => $this->testPush(),
+                'test_dingtalk' => $this->testDingTalk(),
                 'backup' => $this->backup(),
                 'watch_add' => $this->watchAdd(),
                 'watch_remove' => $this->watchRemove(),
@@ -410,6 +414,7 @@ final class Controller
                 'dividend_save' => $this->dividendSave(),
                 'stock_save' => $this->stockSave(),
                 'stock_toggle' => $this->stockToggle(),
+                'stock_bulk' => $this->stockBulk(),
                 'run_backtest' => $this->runBacktest(),
                 default => flash_set('未知操作', 'err'),
             };
@@ -641,9 +646,34 @@ final class Controller
             }
             $pairs[$key] = trim((string) $_POST['settings'][$key]);
         }
+        if (isset($_POST['dingtalk'])) {
+            $this->verifyDingTalkToken();
+            $pairs += $this->dingTalkSettings($_POST['dingtalk']);
+        }
         $this->settings->setMany($pairs);
         app_logger()->info('settings', 'save', '更新配置');
         flash_set('配置已保存');
+    }
+
+    private function dingTalkSettings(array $input): array
+    {
+        $pairs = [];
+        foreach (['enabled', 'push_executable', 'push_observe', 'push_daily', 'push_risk'] as $flag) {
+            $pairs['dingtalk.' . $flag] = ($input[$flag] ?? null) === '1' ? '1' : '0';
+        }
+        $webhook = is_string($input['webhook'] ?? null) ? trim($input['webhook']) : '';
+        $secret = is_string($input['secret'] ?? null) ? trim($input['secret']) : '';
+        if ($webhook !== '') {
+            $pairs['dingtalk.webhook'] = $webhook;
+        }
+        if ($secret !== '' || ($input['clear_secret'] ?? null) === '1') {
+            $pairs['dingtalk.secret'] = $secret;
+        }
+        if (($webhook !== '' || $pairs['dingtalk.enabled'] === '1')
+            && !DingTalk::validWebhook($webhook !== '' ? $webhook : trim((string) $this->settings->get('dingtalk.webhook')))) {
+            throw new \InvalidArgumentException('请填写钉钉群自定义机器人的完整 Webhook 地址');
+        }
+        return $pairs;
     }
 
     private function launchPipeline(string $steps): void
@@ -679,6 +709,22 @@ final class Controller
         flash_set($result['ok'] ? '测试消息已发送' : ('发送失败：' . ($result['error'] ?? '')), $result['ok'] ? 'ok' : 'err');
     }
 
+    private function verifyDingTalkToken(): void
+    {
+        $token = $_POST['dingtalk_csrf'] ?? null;
+        if (!is_string($token) || empty($_SESSION['dingtalk_csrf']) || !hash_equals($_SESSION['dingtalk_csrf'], $token)) {
+            throw new \InvalidArgumentException('页面令牌已过期，请刷新后重试');
+        }
+    }
+
+    private function testDingTalk(): void
+    {
+        $this->verifyDingTalkToken();
+        $result = (new DingTalk($this->db, $this->settings))->sendTest();
+        app_logger()->write('push', 'dingtalk_test', $result['ok'] ? 'ok' : 'error', $result['error'] ?? '钉钉测试消息已发送');
+        flash_set($result['ok'] ? '钉钉测试消息已发送' : '钉钉测试失败：' . $result['error'], $result['ok'] ? 'ok' : 'err');
+    }
+
     private function backup(): void
     {
         $dir = root_path() . '/storage/backups';
@@ -686,7 +732,7 @@ final class Controller
             mkdir($dir, 0777, true);
         }
         $file = $dir . '/bank-' . date('Ymd-His') . '.sql';
-        $tables = ['stocks', 'daily_quotes', 'valuation', 'indicators', 'price_levels', 'sector_status', 'capital_flow', 'macro_events', 'dividend_calendar', 'signals', 'positions', 'signal_outcomes', 'signal_health', 'settings', 'watchlist', 'fundamentals', 'backtest_results', 'deepseek_narratives'];
+        $tables = ['stocks', 'daily_quotes', 'valuation', 'indicators', 'price_levels', 'sector_status', 'capital_flow', 'macro_events', 'dividend_calendar', 'signals', 'positions', 'signal_outcomes', 'signal_health', 'settings', 'watchlist', 'fundamentals', 'backtest_results', 'deepseek_narratives', 'dingtalk_push_tasks'];
         $sql = "-- bank swing backup " . date('c') . "\n";
         foreach ($tables as $table) {
             $rows = $this->db->all('SELECT * FROM ' . $table);
@@ -870,6 +916,37 @@ final class Controller
         $code = $this->code((string) ($_POST['code'] ?? ''));
         $this->db->exec('UPDATE stocks SET enabled = CASE enabled WHEN 1 THEN 0 ELSE 1 END WHERE ts_code = :c', ['c' => $code]);
         flash_set('已切换启用状态');
+    }
+
+    private function stockBulk(): void
+    {
+        $token = $_POST['csrf'] ?? null;
+        if (!is_string($token) || empty($_SESSION['stock_pool_csrf']) || !hash_equals($_SESSION['stock_pool_csrf'], $token)) {
+            throw new \InvalidArgumentException('页面令牌已过期，请刷新后重试');
+        }
+        $enabled = $_POST['enabled'] ?? null;
+        if (!in_array($enabled, ['0', '1'], true)) {
+            throw new \InvalidArgumentException('请选择批量启用或批量停用');
+        }
+        $selected = $_POST['codes'] ?? [];
+        if (!is_array($selected) || !$selected) {
+            throw new \InvalidArgumentException('请先勾选要操作的股票');
+        }
+        $codes = [];
+        foreach ($selected as $code) {
+            if (!is_string($code) || !preg_match('/^\d{6}\.(SH|SZ)\z/', $code)) {
+                throw new \InvalidArgumentException('所选股票包含无效代码，请刷新后重试');
+            }
+            $codes[$code] = true;
+        }
+        $placeholders = implode(',', array_fill(0, count($codes), '?'));
+        $state = (int) $enabled;
+        $changed = $this->db->exec(
+            "UPDATE stocks SET enabled = ? WHERE is_index = 0 AND (enabled IS NULL OR enabled <> ?) AND ts_code IN ($placeholders)",
+            [$state, $state, ...array_keys($codes)]
+        );
+        $verb = $state === 1 ? '启用' : '停用';
+        flash_set($changed > 0 ? "已批量{$verb} {$changed} 只股票" : '所选股票的状态未发生变化');
     }
 
     private function runBacktest(): void
