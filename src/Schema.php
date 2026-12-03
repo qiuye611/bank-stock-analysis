@@ -298,6 +298,27 @@ final class Schema
                 roe REAL, npl_ratio REAL, provision REAL, nim REAL,
                 PRIMARY KEY (ts_code, report_date)
             )',
+            'CREATE TABLE IF NOT EXISTS tape_state (
+                ts_code TEXT PRIMARY KEY,
+                trade_date TEXT,
+                cursor_key TEXT,
+                shares INTEGER NOT NULL DEFAULT 0,
+                sellable INTEGER NOT NULL DEFAULT 0,
+                cost_amount REAL NOT NULL DEFAULT 0,
+                updated_at TEXT
+            )',
+            'CREATE TABLE IF NOT EXISTS tape_fills (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts_code TEXT NOT NULL,
+                trade_date TEXT NOT NULL,
+                clock TEXT NOT NULL,
+                side TEXT NOT NULL,
+                shares INTEGER NOT NULL,
+                price REAL NOT NULL,
+                reason TEXT NOT NULL,
+                tick_key TEXT NOT NULL UNIQUE
+            )',
+            'CREATE INDEX IF NOT EXISTS idx_tape_fills_code ON tape_fills (ts_code, id)',
             'CREATE INDEX IF NOT EXISTS idx_signals_date ON signals (trade_date)',
             'CREATE INDEX IF NOT EXISTS idx_div_ex ON dividend_calendar (ex_date)',
             'CREATE INDEX IF NOT EXISTS idx_pos_status ON positions (status, ts_code)',

@@ -11,6 +11,7 @@ $nav = [
     'dashboard' => ['概览', '仪表盘'],
     'trading' => ['交易清单', '计划与成交'],
     'signals' => ['信号', '条件触发'],
+    'tape' => ['盯盘', '一只实时'],
     'stock' => ['个股', 'K线与价格带'],
     'levels' => ['价格带', '七级参考'],
     'watchlist' => ['自选', '跟踪列表'],
@@ -32,7 +33,7 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title) ?> · 银行股波段研究</title>
 <meta name="description" content="银行股波段条件的研究记录，价格带与信号由本地规则计算，不构成投资建议。">
-<link rel="stylesheet" href="assets/app.css?v=20261203-2">
+<link rel="stylesheet" href="assets/app.css?v=20261203-3">
 <?php if ($page === 'settings'): ?>
 <link rel="stylesheet" href="assets/settings.css?v=3">
 <?php endif; ?>
@@ -47,7 +48,7 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
   <nav>
     <?php foreach ($nav as $key => $item): ?>
       <a class="<?= $page === $key ? 'active' : '' ?>" href="<?= e($href($key)) ?>"<?= $page === $key ? ' aria-current="page"' : '' ?>>
-        <svg class="ui-icon" aria-hidden="true"><use href="assets/lucide.svg#<?= e($key) ?>"></use></svg>
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/lucide.svg?v=2#<?= e($key) ?>"></use></svg>
         <b><?= e($item[0]) ?></b>
         <small><?= e($item[1]) ?></small>
       </a>
@@ -73,8 +74,8 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
         </select>
       </label>
       <button class="btn ghost menu-btn" type="button" id="nav-toggle" aria-controls="site-sidebar">
-        <svg class="ui-icon menu-icon-close" aria-hidden="true"><use href="assets/lucide.svg#menu-close"></use></svg>
-        <svg class="ui-icon menu-icon-open" aria-hidden="true"><use href="assets/lucide.svg#menu-open"></use></svg>
+        <svg class="ui-icon menu-icon-close" aria-hidden="true"><use href="assets/lucide.svg?v=2#menu-close"></use></svg>
+        <svg class="ui-icon menu-icon-open" aria-hidden="true"><use href="assets/lucide.svg?v=2#menu-open"></use></svg>
         目录
       </button>
       <button class="btn" type="submit">应用</button>
@@ -95,6 +96,9 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
   <a href="<?= e($href('settings')) ?>">更多</a>
 </nav>
 <script src="assets/app.js?v=3"></script>
+<?php if ($page === 'tape'): ?>
+<script src="assets/tape.js?v=1"></script>
+<?php endif; ?>
 <?php if ($page === 'settings'): ?>
 <script src="assets/stock-pool.js?v=2"></script>
 <script src="assets/settings.js?v=1"></script>

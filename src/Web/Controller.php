@@ -14,6 +14,7 @@ use Bank\Push\Feishu;
 use Bank\Risk\Tax;
 use Bank\Settings;
 use Bank\SqlBackup;
+use Bank\Tape\Watcher;
 use Bank\Trading\Desk;
 use Bank\Trading\Ledger;
 use Bank\Trading\Setups;
@@ -51,6 +52,7 @@ final class Controller
             'dashboard' => 'dashboard',
             'trading' => 'trading',
             'signals' => 'signals',
+            'tape' => 'tape',
             'stock' => 'stock',
             'levels' => 'levels',
             'watchlist' => 'watchlist',
@@ -118,6 +120,38 @@ final class Controller
             'risk' => $risk,
             'desk' => $desk,
         ]);
+    }
+
+    private function tape(): void
+    {
+        $code = $this->code((string) ($_GET['code'] ?? ''));
+        if ($code === '') {
+            $code = '601398.SH';
+        }
+        $stocks = $this->db->all("SELECT ts_code, name FROM stocks WHERE enabled = 1 AND is_index = 0 ORDER BY sort_order, ts_code");
+        $known = array_column($stocks, 'ts_code');
+        if (!in_array($code, $known, true) && $known) {
+            $code = (string) $known[0];
+        }
+        $snap = (new Watcher($this->db))->poll($code, 500000, 0.3, false, false);
+        $this->render('tape', [
+            'title' => '盯盘',
+            'code' => $code,
+            'stocks' => $stocks,
+            'snap' => $snap,
+        ]);
+    }
+
+    private function tapeReset(): void
+    {
+        $code = $this->code((string) ($_POST['code'] ?? ''));
+        if ($code === '') {
+            flash_set('没有指定股票', 'err');
+            return;
+        }
+        $this->db->exec('DELETE FROM tape_fills WHERE ts_code = :c', ['c' => $code]);
+        $this->db->exec('DELETE FROM tape_state WHERE ts_code = :c', ['c' => $code]);
+        flash_set('已清空这只股票的模拟盯盘');
     }
 
     private function signals(): void
@@ -437,6 +471,7 @@ final class Controller
                 'stock_save' => $this->stockSave(),
                 'stock_toggle' => $this->stockToggle(),
                 'stock_bulk' => $this->stockBulk(),
+                'tape_reset' => $this->tapeReset(),
                 'fundamentals_save' => $this->saveFundamentals(),
                 'run_backtest' => $this->runBacktest(),
                 default => flash_set('未知操作', 'err'),
@@ -476,6 +511,22 @@ final class Controller
     private function api(string $action): void
     {
         header('Content-Type: application/json; charset=utf-8');
+        if ($action === 'tape') {
+            $code = $this->code((string) ($_GET['code'] ?? ''));
+            if ($code === '') {
+                echo json_encode(['ok' => false, 'error' => '股票代码不正确'], JSON_UNESCAPED_UNICODE);
+                return;
+            }
+            $snap = (new Watcher($this->db))->poll(
+                $code,
+                (float) ($_GET['amount'] ?? 500000),
+                (float) ($_GET['spread'] ?? 0.3),
+                ($_GET['armed'] ?? '') === '1',
+                ($_GET['once'] ?? '') === '1'
+            );
+            echo json_encode($snap, JSON_UNESCAPED_UNICODE);
+            return;
+        }
         if ($action === 'chart') {
             echo json_encode($this->chartData($this->code((string) ($_GET['code'] ?? '')), (string) ($_GET['freq'] ?? 'D')), JSON_UNESCAPED_UNICODE);
             return;

@@ -464,6 +464,11 @@ input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 1rem; accent-col
 .trade-table td small { margin-top: var(--space-2xs); }
 .trade-table td :is(p, small) { white-space: normal; min-width: 7rem; }
 .panel.warn { border-color: color-mix(in oklab, var(--color-error) 28%, var(--color-rule)); background: color-mix(in oklab, var(--color-error) 5%, var(--color-sheet)); }
+.tape-head { display: flex; justify-content: space-between; gap: var(--space-md); flex-wrap: wrap; align-items: flex-end; }
+.tape-price { margin: var(--space-xs) 0; font-size: var(--text-2xl); font-weight: 600; line-height: 1.2; }
+.tape-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 0.8fr); gap: var(--space-md); align-items: start; }
+.tape-log { max-height: 22rem; }
+#tape-bias { font-size: var(--text-xl); }
 .summary { margin-top: var(--space-md); }
 
 /* Reuse the existing navigation state for the compact desktop sidebar. */
@@ -491,7 +496,7 @@ input[type="checkbox"] { width: 1rem; height: 1rem; min-height: 1rem; accent-col
   .side nav { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .menu-icon-close, .shell:has(.side.open) .menu-icon-open { display: none; }
   .menu-icon-open, .shell:has(.side.open) .menu-icon-close { display: block; }
-  .split, .trade-columns { grid-template-columns: minmax(0, 1fr); }
+  .split, .trade-columns, .tape-grid { grid-template-columns: minmax(0, 1fr); }
   .tabbar {
     display: grid;
     grid-template-columns: repeat(5, minmax(0, 1fr));
