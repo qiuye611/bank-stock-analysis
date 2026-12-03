@@ -36,17 +36,34 @@ $pbPct = num_or_null($valuation['pb_pct_5y'] ?? null);
     </div>
   </div>
 </section>
-<div class="freq">
-  <button type="button" class="btn js-freq active" data-freq="D">日线</button>
-  <button type="button" class="btn ghost js-freq" data-freq="W">周线</button>
-</div>
-<div id="chart" class="chart" data-code="<?= e($stock['ts_code']) ?>"></div>
-<div id="volume" class="chart short"></div>
-<details class="panel" open>
-  <summary>RSI / MACD</summary>
-  <div id="rsi" class="chart short"></div>
-  <div id="macd" class="chart short"></div>
-</details>
+<section class="panel stock-charts" id="stock-charts" aria-label="个股行情图"
+         data-code="<?= e($stock['ts_code']) ?>" data-date="<?= e($asOf) ?>">
+  <div class="stock-chart-toolbar">
+    <div class="freq" role="group" aria-label="K 线周期">
+      <button type="button" class="btn js-freq active" data-freq="D" aria-pressed="true">日线</button>
+      <button type="button" class="btn ghost js-freq" data-freq="W" aria-pressed="false">周线</button>
+    </div>
+    <div class="freq" role="group" aria-label="K 线缩放">
+      <button type="button" class="btn ghost" data-zoom="out" aria-label="缩小 K 线" disabled>−</button>
+      <button type="button" class="btn ghost" data-zoom="in" aria-label="放大 K 线" disabled>+</button>
+      <button type="button" class="btn ghost" data-zoom="all" disabled>查看全部</button>
+    </div>
+  </div>
+  <p class="muted stock-chart-hint">在 K 线图上横向拖拽浏览，滚轮或双指缩放。</p>
+  <p class="muted" id="stock-chart-status" role="status">正在加载行情图…</p>
+  <div id="stock-chart-plots" hidden>
+    <div id="chart" class="stock-chart-pane" role="group" aria-label="K 线"></div>
+    <div class="stock-chart-label">成交量</div>
+    <div id="volume" class="stock-chart-pane" role="group" aria-label="成交量"></div>
+    <details open>
+      <summary>RSI / MACD</summary>
+      <div class="stock-chart-label">RSI</div>
+      <div id="rsi" class="stock-chart-pane" role="group" aria-label="RSI"></div>
+      <div class="stock-chart-label">MACD</div>
+      <div id="macd" class="stock-chart-pane" role="group" aria-label="MACD"></div>
+    </details>
+  </div>
+</section>
 <div class="three">
   <section class="panel">
     <header><h2>七级价格带</h2><span class="muted">历史结构参考</span></header>
@@ -97,4 +114,5 @@ $pbPct = num_or_null($valuation['pb_pct_5y'] ?? null);
     <?php if (!$history): ?><div class="empty">还没有信号。</div><?php endif; ?>
   </section>
 </div>
-<script src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script defer src="https://unpkg.com/lightweight-charts@4.2.0/dist/lightweight-charts.standalone.production.js"></script>
+<script defer src="assets/stock-chart.js?v=1"></script>
