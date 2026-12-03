@@ -3,6 +3,7 @@ storage/*.sqlite-*
 storage/logs/
 storage/backups/
 storage/pipeline.status.json
+storage/daily-close.lock
 /.hallmark/
 /config/config.local.php
 /.env

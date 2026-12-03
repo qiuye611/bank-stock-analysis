@@ -22,7 +22,7 @@ final class Pipeline
     }
 
     /** @param list<string> $steps */
-    public function run(array $steps, ?callable $progress = null): array
+    public function run(array $steps, ?callable $progress = null, ?string $closeDate = null, array $suspended = []): array
     {
         $say = function (string $message) use ($progress): void {
             if ($progress) {
@@ -34,8 +34,20 @@ final class Pipeline
         try {
             if (in_array('all', $steps, true) || in_array('quotes', $steps, true)) {
                 $say('拉取日线行情');
-                $report['quotes'] = (new EastMoney($this->db))->syncQuotes($say);
+                $source = new EastMoney($this->db);
+                $report['quotes'] = $source->syncQuotes($say, $closeDate, $suspended);
                 $this->logger->info('data', 'quotes', json_encode($report['quotes'], JSON_UNESCAPED_UNICODE));
+                if ($closeDate !== null) {
+                    $report['coverage'] = $source->closeCoverage($closeDate, $suspended);
+                    $report['coverage']['ready'] = $report['coverage']['ready']
+                        && !in_array('BK0475', $report['quotes']['failed'], true);
+                    if (!$report['coverage']['ready']) {
+                        $this->logger->write('pipeline', 'daily_close', 'waiting', json_encode($report['coverage'], JSON_UNESCAPED_UNICODE));
+                        $this->status('waiting', $report);
+                        $say('收盘行情尚未齐全，等待下次重试');
+                        return $report;
+                    }
+                }
             }
             $token = trim((string) $this->settings->get('data.tushare_token', ''));
             $preferTushare = $token !== '' && in_array((string) $this->settings->get('data.source', 'auto'), ['auto', 'tushare'], true);
@@ -75,10 +87,13 @@ final class Pipeline
             }
             if (in_array('all', $steps, true) || in_array('signals', $steps, true)) {
                 $say('运行信号引擎');
-                $report['signals'] = (new Engine($this->db, $this->settings))->runLatest(true);
+                $engine = new Engine($this->db, $this->settings);
+                $report['signals'] = $closeDate === null
+                    ? $engine->runLatest(true)
+                    : ['dates' => 1, 'signals' => $engine->runDate($closeDate), 'last' => $closeDate];
                 $this->logger->info('signal', 'run', json_encode($report['signals'], JSON_UNESCAPED_UNICODE));
             }
-            $last = (string) ($report['signals']['last'] ?? $this->db->value("SELECT MAX(trade_date) FROM daily_quotes WHERE ts_code <> 'BK0475'"));
+            $last = (string) ($closeDate ?? $report['signals']['last'] ?? $this->db->value("SELECT MAX(trade_date) FROM daily_quotes WHERE ts_code <> 'BK0475'"));
             if ($last && (in_array('all', $steps, true) || in_array('narrative', $steps, true))) {
                 $say('生成叙述');
                 $narrator = new Narrator($this->db, $this->settings);

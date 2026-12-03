@@ -12,9 +12,17 @@ final class EastMoney
     {
     }
 
-    public function syncQuotes(callable $progress = null): array
+    public function syncQuotes(?callable $progress = null, ?string $closeDate = null, array $suspended = []): array
     {
-        $stocks = $this->db->all('SELECT ts_code, name, is_index FROM stocks WHERE enabled = 1 ORDER BY is_index DESC, sort_order');
+        $stocks = $this->db->all(
+            'SELECT ts_code, name, is_index FROM stocks WHERE enabled = 1 OR ts_code = :index ORDER BY is_index DESC, sort_order',
+            ['index' => $closeDate === null ? '' : 'BK0475']
+        );
+        if ($closeDate !== null) {
+            $coverage = $this->closeCoverage($closeDate, $suspended);
+            $pending = array_merge(['BK0475'], $coverage['missing_adjusted'], $coverage['missing_execution']);
+            $stocks = array_filter($stocks, static fn (array $stock): bool => in_array($stock['ts_code'], $pending, true));
+        }
         $saved = 0;
         $stockSaved = 0;
         $executionSaved = 0;
@@ -24,11 +32,11 @@ final class EastMoney
             $code = (string) $stock['ts_code'];
             $secid = Universe::secid($code);
             $isIndex = (int) $stock['is_index'] === 1;
-            $rows = $this->kline($secid);
-            if (!$rows) {
+            $rows = $this->kline($secid, 1, $closeDate);
+            if (!$rows || ($closeDate !== null && !$this->hasClosingBar($rows, $closeDate))) {
                 $failed[] = $code;
                 if ($progress) {
-                    $progress($code . ' 前复权日线为空');
+                    $progress($code . ($closeDate === null ? ' 前复权日线为空' : ' 缺少 ' . $closeDate . ' 前复权收盘行情'));
                 }
                 continue;
             }
@@ -37,9 +45,15 @@ final class EastMoney
                 if ($progress) {
                     $progress($code . ' 已取得前复权日线 ' . count($rows) . ' 根，正在拉取未复权行情');
                 }
-                $rawRows = $this->kline($secid, 0);
-                if (!$rawRows) {
+                $rawRows = $this->kline($secid, 0, $closeDate);
+                if (!$rawRows || ($closeDate !== null && !$this->hasClosingBar($rawRows, $closeDate))) {
                     $executionFailed[] = $code;
+                    if ($closeDate !== null) {
+                        if ($progress) {
+                            $progress($code . ' 缺少 ' . $closeDate . ' 未复权收盘行情');
+                        }
+                        continue;
+                    }
                     if ($progress) {
                         $progress($code . ' 未复权行情为空，本轮保存前复权日线');
                     }
@@ -78,6 +92,44 @@ final class EastMoney
             'rows' => $saved, 'stock_rows' => $stockSaved, 'failed' => $failed,
             'execution_rows' => $executionSaved, 'execution_failed' => $executionFailed,
         ];
+    }
+
+    public function closeCoverage(string $date, array $suspended = []): array
+    {
+        $stocks = $this->db->all(
+            'SELECT s.ts_code, q.ts_code AS adjusted, x.ts_code AS execution
+             FROM stocks s
+             LEFT JOIN daily_quotes q ON q.ts_code = s.ts_code AND q.trade_date = :adjusted_date
+                AND q.open > 0 AND q.close > 0 AND q.volume > 0
+             LEFT JOIN daily_execution_quotes x ON x.ts_code = s.ts_code AND x.trade_date = :execution_date
+                AND x.open > 0 AND x.close > 0 AND x.pre_close > 0
+             WHERE s.enabled = 1 AND s.is_index = 0 ORDER BY s.sort_order',
+            ['adjusted_date' => $date, 'execution_date' => $date]
+        );
+        $active = array_filter($stocks, static fn (array $stock): bool => !in_array($stock['ts_code'], $suspended, true));
+        $missingAdjusted = array_column(array_filter($active, static fn (array $stock): bool => $stock['adjusted'] === null), 'ts_code');
+        $missingExecution = array_column(array_filter($active, static fn (array $stock): bool => $stock['execution'] === null), 'ts_code');
+        $index = $this->db->value(
+            "SELECT ts_code FROM daily_quotes WHERE ts_code = 'BK0475' AND trade_date = :date AND open > 0 AND close > 0 AND volume > 0",
+            ['date' => $date]
+        ) !== null;
+        return [
+            'date' => $date,
+            'expected_banks' => count($active),
+            'suspended' => array_values(array_intersect(array_column($stocks, 'ts_code'), $suspended)),
+            'adjusted_banks' => count($active) - count($missingAdjusted),
+            'execution_banks' => count($active) - count($missingExecution),
+            'missing_adjusted' => $missingAdjusted,
+            'missing_execution' => $missingExecution,
+            'index_present' => $index,
+            'ready' => $index && count($active) > 0 && !$missingAdjusted && !$missingExecution,
+        ];
+    }
+
+    private function hasClosingBar(array $rows, string $date): bool
+    {
+        $last = $rows[array_key_last($rows)] ?? null;
+        return $last !== null && $last['date'] === $date && $last['open'] > 0 && $last['volume'] > 0;
     }
 
     /** @param list<array{date:string,open:float,close:float,change:?float}> $rows */
@@ -258,18 +310,23 @@ final class EastMoney
     }
 
     /** @return list<array{date:string,open:float,high:float,low:float,close:float,volume:int,amount:float,pct:?float,change:?float}> */
-    private function kline(string $secid, int $adjust = 1): array
+    private function kline(string $secid, int $adjust = 1, ?string $closeDate = null): array
     {
+        $end = $closeDate === null ? '20500101' : str_replace('-', '', $closeDate);
         $url = 'http://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' . rawurlencode($secid)
             . '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'
-            . '&klt=101&fqt=' . $adjust . '&beg=20180101&end=20500101&lmt=10000';
+            . '&klt=101&fqt=' . $adjust . '&beg=20180101&end=' . $end . '&lmt=10000';
         $serviceUrl = $url . '&ut=fa5fd1943c7b386f172d6893dbfba10b';
         [$request, $retry] = $adjust === 0 ? [$serviceUrl, $url] : [$url, $serviceUrl];
-        $json = $this->http->getJson($request);
+        $timeout = $closeDate === null ? 25 : 8;
+        if ($closeDate !== null) {
+            $request = 'https' . substr($request, 4);
+        }
+        $json = $this->http->getJson($request, $timeout);
         $lines = $json['data']['klines'] ?? [];
-        if (!is_array($lines) || !$lines) {
+        if (!is_array($lines) || !$lines || ($closeDate !== null && !str_starts_with((string) end($lines), $closeDate . ','))) {
             usleep(400000);
-            $json = $this->http->getJson($retry);
+            $json = $this->http->getJson($retry, $timeout);
             $lines = $json['data']['klines'] ?? [];
         }
         if (!is_array($lines)) {

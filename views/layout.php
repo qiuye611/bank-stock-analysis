@@ -33,6 +33,9 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
 <title><?= e($title) ?> · 银行股波段研究</title>
 <meta name="description" content="银行股波段条件的研究记录，价格带与信号由本地规则计算，不构成投资建议。">
 <link rel="stylesheet" href="assets/app.css?v=20261203-1">
+<?php if ($page === 'settings'): ?>
+<link rel="stylesheet" href="assets/settings.css?v=1">
+<?php endif; ?>
 </head>
 <body>
 <div class="shell">
