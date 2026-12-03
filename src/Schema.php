@@ -29,6 +29,18 @@ final class Schema
         $this->seed();
     }
 
+    /** @return list<string> */
+    public function tableNames(): array
+    {
+        $names = [];
+        foreach ($this->sqliteTables() as $sql) {
+            if (preg_match('/^CREATE TABLE IF NOT EXISTS ([a-z][a-z0-9_]*)\b/', $sql, $match)) {
+                $names[] = $match[1];
+            }
+        }
+        return $names;
+    }
+
     private function seed(): void
     {
         foreach (Universe::catalog() as $row) {

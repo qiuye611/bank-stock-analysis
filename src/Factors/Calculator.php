@@ -6,6 +6,7 @@ namespace Bank\Factors;
 use Bank\Db;
 use Bank\Indicators\Ta;
 use Bank\Price\Levels;
+use Bank\Settings;
 
 final class Calculator
 {
@@ -13,13 +14,16 @@ final class Calculator
     {
     }
 
-    public function rebuild(): array
+    public function rebuild(?Settings $settings = null): array
     {
-        $index = $this->rebuildSymbol('BK0475', null);
+        $settings ??= new Settings($this->db);
+        $kWeak = $settings->getFloat('strategy.k_weak', 0.3);
+        $kStrong = $settings->getFloat('strategy.k_strong', 0.5);
+        $index = $this->rebuildSymbol('BK0475', null, $kWeak, $kStrong);
         $banks = $this->db->all('SELECT ts_code FROM stocks WHERE enabled = 1 AND is_index = 0 ORDER BY sort_order');
         $count = 0;
         foreach ($banks as $row) {
-            $this->rebuildSymbol((string) $row['ts_code'], $index['closes']);
+            $this->rebuildSymbol((string) $row['ts_code'], $index['closes'], $kWeak, $kStrong);
             $count++;
         }
         $valuations = $this->rebuildValuationPercentiles();
@@ -27,7 +31,7 @@ final class Calculator
     }
 
     /** @param array<string,float>|null $indexCloses @return array{bars:int,closes:array<string,float>} */
-    private function rebuildSymbol(string $tsCode, ?array $indexCloses): array
+    private function rebuildSymbol(string $tsCode, ?array $indexCloses, float $kWeak, float $kStrong): array
     {
         $quotes = $this->db->all(
             'SELECT trade_date, open, high, low, close, volume FROM daily_quotes WHERE ts_code = :code ORDER BY trade_date',
@@ -63,7 +67,7 @@ final class Calculator
         $volPct = $this->volPercentile($close);
         $isIndex = $tsCode === 'BK0475';
 
-        $this->db->transaction(function () use ($quotes, $tsCode, $ma20, $ma30, $ma60, $ma120, $ema12, $ema30, $rsi, $macd, $boll, $atr, $volMa, $volume, $weekly, $volPct, $indexCloses, $close, $high, $low, $isIndex): void {
+        $this->db->transaction(function () use ($quotes, $tsCode, $ma20, $ma30, $ma60, $ma120, $ema12, $ema30, $rsi, $macd, $boll, $atr, $volMa, $volume, $weekly, $volPct, $indexCloses, $close, $high, $low, $isIndex, $kWeak, $kStrong): void {
             foreach ($quotes as $i => $row) {
                 $date = (string) $row['trade_date'];
                 $prevVol = null;
@@ -155,7 +159,9 @@ final class Calculator
                         $swingHigh,
                         $swingLow,
                         $close[$i],
-                        3.0
+                        3.0,
+                        kWeak: $kWeak,
+                        kStrong: $kStrong
                     );
                     $sellHint = $boll['upper'][$i] !== null && $close[$i] >= $boll['upper'][$i];
                     $levels['trade_date'] = $date;

@@ -52,59 +52,54 @@ final class Runner
         }
         $placeholders = implode(',', array_fill(0, count($codes), '?'));
         $levels = $this->db->rows(
-            "SELECT q.ts_code, q.high, q.low, q.close, l.strong_support, l.strong_resistance, l.stop_loss
+            "SELECT q.ts_code, q.high, q.low, q.close, l.strong_support, l.weak_support, l.pivot,
+                    l.weak_resistance, l.strong_resistance, l.take_profit, l.stop_loss
              FROM daily_quotes q LEFT JOIN price_levels l ON l.ts_code = q.ts_code AND l.trade_date = q.trade_date
              WHERE q.trade_date BETWEEN ? AND ? AND q.ts_code IN ($placeholders) AND q.volume > 0
              ORDER BY q.ts_code, q.trade_date",
             array_merge([$start, $end], $codes)
         );
-        $byCode = [];
+        $names = ['strong_support', 'weak_support', 'pivot', 'weak_resistance', 'strong_resistance', 'take_profit', 'stop_loss'];
+        $buckets = array_fill_keys($names, ['touch' => 0, 'hold' => 0, 'base' => 0]);
+        $code = null;
+        $window = [];
         foreach ($levels as $row) {
-            $byCode[$row['ts_code']][] = $row;
-        }
-        $buckets = [
-            'strong_support' => ['touch' => 0, 'hold' => 0, 'base' => 0],
-            'strong_resistance' => ['touch' => 0, 'hold' => 0, 'base' => 0],
-            'stop_loss' => ['touch' => 0, 'hold' => 0, 'base' => 0],
-        ];
-        foreach ($byCode as $rows) {
-            $n = count($rows);
-            foreach ($rows as $i => $row) {
-                $touchIndex = $i + 1;
-                if ($touchIndex + $hold >= $n) {
-                    break;
+            if ($row['ts_code'] !== $code) {
+                $code = $row['ts_code'];
+                $window = [];
+            }
+            $window[] = $row;
+            if (count($window) < $hold + 2) {
+                continue;
+            }
+            $reference = array_shift($window);
+            $trigger = $window[0];
+            $future = (float) $row['close'];
+            $close = (float) $trigger['close'];
+            $low = (float) $trigger['low'];
+            $high = (float) $trigger['high'];
+            foreach ($names as $name) {
+                $level = num_or_null($reference[$name]);
+                if ($level === null) {
+                    continue;
                 }
-                $trigger = $rows[$touchIndex];
-                $future = (float) $rows[$touchIndex + $hold]['close'];
-                $close = (float) $trigger['close'];
-                $low = (float) $trigger['low'];
-                $high = (float) $trigger['high'];
-                $ss = num_or_null($row['strong_support']);
-                $sr = num_or_null($row['strong_resistance']);
-                $stop = num_or_null($row['stop_loss']);
-                foreach (['strong_support' => $ss, 'strong_resistance' => $sr, 'stop_loss' => $stop] as $name => $level) {
-                    if ($level !== null) {
-                        $buckets[$name]['base']++;
-                    }
+                $buckets[$name]['base']++;
+                $touched = match ($name) {
+                    'take_profit' => $high >= $level,
+                    'stop_loss' => $close < $level,
+                    default => $low <= $level && $high >= $level,
+                };
+                if (!$touched) {
+                    continue;
                 }
-                if ($ss !== null && $low <= $ss && $high >= $ss) {
-                    $buckets['strong_support']['touch']++;
-                    if ($future >= $ss) {
-                        $buckets['strong_support']['hold']++;
-                    }
-                }
-                if ($sr !== null && $high >= $sr && $low <= $sr) {
-                    $buckets['strong_resistance']['touch']++;
-                    if ($future <= $sr) {
-                        $buckets['strong_resistance']['hold']++;
-                    }
-                }
-                if ($stop !== null && $close < $stop) {
-                    $buckets['stop_loss']['touch']++;
-                    if ($future < $close) {
-                        $buckets['stop_loss']['hold']++;
-                    }
-                }
+                $buckets[$name]['touch']++;
+                $held = match ($name) {
+                    'strong_resistance', 'weak_resistance' => $future <= $level,
+                    'pivot' => (float) $reference['close'] >= $level ? $future >= $level : $future <= $level,
+                    'stop_loss' => $future < $close,
+                    default => $future >= $level,
+                };
+                $buckets[$name]['hold'] += (int) $held;
             }
         }
         $summary = [];

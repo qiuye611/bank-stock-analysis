@@ -14,15 +14,15 @@ final class Monitor
 
     public function refresh(string $date): int
     {
-        $baseline = $this->baseline();
-        $codes = $this->db->all("SELECT DISTINCT ts_code FROM signal_outcomes");
-        $count = 0;
-        foreach ($codes as $row) {
-            $this->writeHealth((string) $row['ts_code'], $date, $baseline);
-            $count++;
+        $codes = array_column($this->db->all(
+            'SELECT DISTINCT ts_code FROM signal_outcomes WHERE exit_date <= :date',
+            ['date' => $date]
+        ), 'ts_code');
+        $baselines = $this->baselines($date, $codes);
+        foreach ([...$codes, '*'] as $code) {
+            $this->writeHealth($code, $date, $baselines[$code]);
         }
-        $this->writeHealth('*', $date, $baseline);
-        return $count;
+        return count($codes);
     }
 
     public function portfolio(string $date): array
@@ -55,13 +55,13 @@ final class Monitor
 
     private function writeHealth(string $code, string $date, ?float $baseline): void
     {
-        $sql = 'SELECT pnl_pct FROM signal_outcomes';
-        $params = [];
+        $sql = 'SELECT pnl_pct FROM signal_outcomes WHERE exit_date <= :date';
+        $params = ['date' => $date];
         if ($code !== '*') {
-            $sql .= ' WHERE ts_code = :c';
+            $sql .= ' AND ts_code = :c';
             $params['c'] = $code;
         }
-        $sql .= ' ORDER BY exit_date DESC LIMIT 20';
+        $sql .= ' ORDER BY exit_date DESC, id DESC LIMIT 20';
         $rows = $this->db->all($sql, $params);
         $n = count($rows);
         if ($n === 0) {
@@ -108,17 +108,33 @@ final class Monitor
         ], ['ts_code', 'strategy', 'as_of_date']);
     }
 
-    private function baseline(): ?float
+    /** @param list<string> $codes @return array<string,?float> */
+    private function baselines(string $date, array $codes): array
     {
-        $row = $this->db->one("SELECT metrics_json FROM backtest_results WHERE strategy = 'enhanced' ORDER BY id DESC LIMIT 1");
-        if (!$row) {
-            return null;
+        $baselines = array_fill_keys([...$codes, '*'], null);
+        foreach ($this->db->rows(
+            "SELECT strategy, metrics_json, params_json FROM backtest_results WHERE strategy IN ('compare', 'enhanced')
+             AND (end_date <= :date OR (end_date IS NULL AND strategy = 'enhanced')) ORDER BY id DESC",
+            ['date' => $date]
+        ) as $row) {
+            $result = json_arr($row['metrics_json']);
+            $compare = $row['strategy'] === 'compare';
+            $value = num_or_null($compare ? ($result['strategies']['enhanced']['metrics']['expectancy'] ?? null) : ($result['expectancy'] ?? null));
+            if ($value === null || !is_finite($value)) {
+                continue;
+            }
+            $baselines['*'] ??= $value;
+            $picked = $result['codes'] ?? json_arr($row['params_json'])['codes'] ?? ($compare ? [] : $codes);
+            foreach ((array) $picked as $code) {
+                if (is_string($code) && array_key_exists($code, $baselines)) {
+                    $baselines[$code] ??= $value;
+                }
+            }
+            if (!in_array(null, $baselines, true)) {
+                break;
+            }
         }
-        $metrics = json_decode((string) $row['metrics_json'], true);
-        if (!is_array($metrics)) {
-            return null;
-        }
-        return isset($metrics['expectancy']) ? (float) $metrics['expectancy'] : null;
+        return $baselines;
     }
 
     private function bookReturn(string $date, int $lookback): ?float

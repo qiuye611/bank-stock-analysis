@@ -6,11 +6,13 @@ namespace Bank\Web;
 use Bank\Backtest\Runner;
 use Bank\Data\Pipeline;
 use Bank\Db;
+use Bank\Health\Monitor;
 use Bank\Indicators\Ta;
 use Bank\Push\DingTalk;
 use Bank\Push\Feishu;
 use Bank\Risk\Tax;
 use Bank\Settings;
+use Bank\SqlBackup;
 use Bank\Trading\Desk;
 use Bank\Trading\Ledger;
 use Bank\Trading\Setups;
@@ -18,6 +20,8 @@ use Bank\Universe;
 
 final class Controller
 {
+    private const BOARDS = ['国有大行', '股份行', '城商行', '农商行'];
+
     private Db $db;
     private Settings $settings;
     private string $asOf = '';
@@ -352,6 +356,7 @@ final class Controller
             'result' => $row,
             'list' => $list,
             'stocks' => $stocks,
+            'boards' => self::BOARDS,
             'completedEnd' => Runner::completedThrough($this->asOf),
         ]);
     }
@@ -374,16 +379,21 @@ final class Controller
     {
         $logs = $this->db->all('SELECT * FROM operation_logs ORDER BY id DESC LIMIT 40');
         $stocks = $this->db->all('SELECT * FROM stocks ORDER BY is_index, sort_order');
+        $fundamentals = $this->db->all(
+            'SELECT f.*, s.name FROM fundamentals f JOIN stocks s ON s.ts_code = f.ts_code ORDER BY f.report_date DESC, f.ts_code LIMIT 30'
+        );
         $statusPath = root_path() . '/storage/pipeline.status.json';
         $status = is_file($statusPath) ? json_decode((string) file_get_contents($statusPath), true) : null;
         $this->render('settings', [
             'title' => '系统设置',
             'logs' => $logs,
             'stocks' => $stocks,
+            'fundamentals' => $fundamentals,
             'status' => $status,
             'settings' => $this->settings,
             'stockPoolCsrf' => $_SESSION['stock_pool_csrf'] ??= bin2hex(random_bytes(24)),
             'dingTalkCsrf' => $_SESSION['dingtalk_csrf'] ??= bin2hex(random_bytes(24)),
+            'fundamentalsCsrf' => $_SESSION['fundamentals_csrf'] ??= bin2hex(random_bytes(24)),
         ]);
     }
 
@@ -415,6 +425,7 @@ final class Controller
                 'stock_save' => $this->stockSave(),
                 'stock_toggle' => $this->stockToggle(),
                 'stock_bulk' => $this->stockBulk(),
+                'fundamentals_save' => $this->saveFundamentals(),
                 'run_backtest' => $this->runBacktest(),
                 default => flash_set('未知操作', 'err'),
             };
@@ -646,6 +657,14 @@ final class Controller
             }
             $pairs[$key] = trim((string) $_POST['settings'][$key]);
         }
+        if (isset($pairs['data.adjust']) && !in_array($pairs['data.adjust'], ['qfq', 'hfq', 'raw', 'none', 'bfq', '0', '1', '2'], true)) {
+            throw new \InvalidArgumentException('请选择有效的复权方式');
+        }
+        foreach (['strategy.k_weak', 'strategy.k_strong'] as $key) {
+            if (isset($pairs[$key]) && (!is_numeric($pairs[$key]) || !is_finite((float) $pairs[$key]) || (float) $pairs[$key] < 0)) {
+                throw new \InvalidArgumentException('价格带区间系数须为大于或等于 0 的数字');
+            }
+        }
         if (isset($_POST['dingtalk'])) {
             $this->verifyDingTalkToken();
             $pairs += $this->dingTalkSettings($_POST['dingtalk']);
@@ -727,32 +746,7 @@ final class Controller
 
     private function backup(): void
     {
-        $dir = root_path() . '/storage/backups';
-        if (!is_dir($dir)) {
-            mkdir($dir, 0777, true);
-        }
-        $file = $dir . '/bank-' . date('Ymd-His') . '.sql';
-        $tables = ['stocks', 'daily_quotes', 'valuation', 'indicators', 'price_levels', 'sector_status', 'capital_flow', 'macro_events', 'dividend_calendar', 'signals', 'positions', 'signal_outcomes', 'signal_health', 'settings', 'watchlist', 'fundamentals', 'backtest_results', 'deepseek_narratives', 'dingtalk_push_tasks'];
-        $sql = "-- bank swing backup " . date('c') . "\n";
-        foreach ($tables as $table) {
-            $rows = $this->db->all('SELECT * FROM ' . $table);
-            foreach ($rows as $row) {
-                $cols = array_keys($row);
-                $vals = array_map(static function ($v): string {
-                    if ($v === null) {
-                        return 'NULL';
-                    }
-                    return "'" . str_replace("'", "''", (string) $v) . "'";
-                }, array_values($row));
-                $sql .= 'INSERT INTO ' . $table . ' (' . implode(',', $cols) . ') VALUES (' . implode(',', $vals) . ");\n";
-            }
-        }
-        file_put_contents($file, $sql);
-        $files = glob($dir . '/bank-*.sql') ?: [];
-        rsort($files);
-        foreach (array_slice($files, 7) as $old) {
-            unlink($old);
-        }
+        $file = (new SqlBackup($this->db))->export(root_path() . '/storage/backups');
         app_logger()->info('system', 'backup', $file);
         flash_set('已导出 ' . basename($file));
     }
@@ -911,6 +905,42 @@ final class Controller
         flash_set('股票已保存');
     }
 
+    private function saveFundamentals(): void
+    {
+        $token = $_POST['csrf'] ?? null;
+        if (!is_string($token) || empty($_SESSION['fundamentals_csrf']) || !hash_equals($_SESSION['fundamentals_csrf'], $token)) {
+            throw new \InvalidArgumentException('页面令牌已过期，请刷新后重试');
+        }
+        $code = $this->code((string) ($_POST['code'] ?? ''));
+        $date = (string) ($_POST['report_date'] ?? '');
+        if (!Ledger::validDate($date) || $date > date('Y-m-d')) {
+            throw new \InvalidArgumentException('请选择已公开披露的财报日期');
+        }
+        if (!$this->db->value('SELECT ts_code FROM stocks WHERE ts_code = :code AND is_index = 0', ['code' => $code])) {
+            throw new \InvalidArgumentException('请选择股票池中的银行股');
+        }
+        $row = ['ts_code' => $code, 'report_date' => $date];
+        foreach (['roe', 'npl_ratio', 'provision', 'nim'] as $field) {
+            $value = $_POST[$field] ?? '';
+            if (is_string($value) && trim($value) === '') {
+                continue;
+            }
+            $number = num_or_null($value);
+            if ($number === null || !is_finite($number)
+                || ($field === 'npl_ratio' && ($number < 0 || $number > 100))
+                || ($field === 'provision' && $number < 0)) {
+                throw new \InvalidArgumentException('请检查基本面指标，按百分数填写');
+            }
+            $row[$field] = $number;
+        }
+        if (count($row) === 2) {
+            throw new \InvalidArgumentException('请至少填写一项基本面指标');
+        }
+        $this->db->upsert('fundamentals', $row, ['ts_code', 'report_date']);
+        app_logger()->info('data', 'fundamentals_save', $code . ' · ' . $date);
+        flash_set('银行基本面已保存');
+    }
+
     private function stockToggle(): void
     {
         $code = $this->code((string) ($_POST['code'] ?? ''));
@@ -953,14 +983,30 @@ final class Controller
     {
         set_time_limit(180);
         $mode = (string) ($_POST['mode'] ?? 'compare');
-        $code = $this->code((string) ($_POST['code'] ?? ''));
-        $codes = $code !== '' ? [$code] : array_slice($this->codes(), 0, 8);
+        $selection = (string) ($_POST['code'] ?? '');
+        $code = $this->code($selection);
+        $boards = array_map(static fn (string $board): string => 'board:' . $board, self::BOARDS);
+        $scope = in_array($selection, $boards, true) ? $selection : $this->scope;
+        $wholeScope = $selection === 'scope:all' || in_array($selection, $boards, true);
+        if ($selection !== '' && !$wholeScope && $code === '') {
+            throw new \InvalidArgumentException('请选择有效的回测股票或板块');
+        }
+        if ($mode === 'walk' && $wholeScope) {
+            throw new \InvalidArgumentException('参数分段回测请选择一只股票');
+        }
+        $codes = $code !== '' ? [$code] : $this->codes($scope);
+        if (!$wholeScope && $code === '') {
+            $codes = array_slice($codes, 0, 8);
+        }
+        if (!$codes) {
+            throw new \InvalidArgumentException('当前范围没有已启用的股票');
+        }
         $completedEnd = Runner::completedThrough($this->asOf);
         $start = (string) ($_POST['start'] ?? date('Y-m-d', strtotime($completedEnd . ' -3 years')));
         $end = Runner::completedThrough((string) ($_POST['end'] ?? $completedEnd));
         $runner = new Runner($this->db, $this->settings);
         if ($mode === 'levels') {
-            $result = $runner->levelStats($codes ?: $this->codes(), $start, $end, $this->settings->getInt('strategy.level_hold_days', 5));
+            $result = $runner->levelStats($codes, $start, $end, $this->settings->getInt('strategy.level_hold_days', 5));
             $strategy = 'levels';
         } elseif ($mode === 'walk') {
             $result = $runner->walkForward($codes[0] ?? '601398.SH', $start, $end);
@@ -969,6 +1015,8 @@ final class Controller
             $result = $runner->compare($codes, $start, $end);
             $strategy = 'compare';
         }
+        $result['stock_count'] = $mode === 'walk' ? 1 : count($codes);
+        $result['scope'] = $scope;
         $this->db->exec(
             'INSERT INTO backtest_results (name, strategy, params_json, start_date, end_date, metrics_json, equity_json, groups_json, created_at)
              VALUES (:n, :s, :p, :a, :b, :m, :e, :g, :c)',
@@ -985,8 +1033,11 @@ final class Controller
             ]
         );
         $id = (int) $this->db->pdo()->lastInsertId();
-        $_POST['back'] = 'index.php?page=backtest&id=' . $id;
+        if ($strategy === 'compare' && isset($result['strategies']['enhanced'])) {
+            (new Monitor($this->db, $this->settings))->refresh($this->asOf);
+        }
         flash_set('回测已完成');
+        redirect('index.php?' . http_build_query(['page' => 'backtest', 'id' => $id, 'date' => $this->asOf, 'scope' => $scope]));
     }
 
     private function exportBacktest(int $id): void
@@ -1019,15 +1070,16 @@ final class Controller
     }
 
     /** @return list<string> */
-    private function codes(): array
+    private function codes(?string $scope = null): array
     {
+        $scope ??= $this->scope;
         $sql = 'SELECT ts_code FROM stocks WHERE enabled = 1 AND is_index = 0';
         $params = [];
-        if ($this->scope === 'watch') {
+        if ($scope === 'watch') {
             $sql .= ' AND ts_code IN (SELECT ts_code FROM watchlist)';
-        } elseif (str_starts_with($this->scope, 'board:')) {
+        } elseif (str_starts_with($scope, 'board:')) {
             $sql .= ' AND board_type = :b';
-            $params['b'] = substr($this->scope, 6);
+            $params['b'] = substr($scope, 6);
         }
         $sql .= ' ORDER BY sort_order';
         return array_column($this->db->all($sql, $params), 'ts_code');
@@ -1055,11 +1107,10 @@ final class Controller
     private function resolveScope(): string
     {
         $scope = (string) ($_GET['scope'] ?? 'all');
-        $boards = ['国有大行', '股份行', '城商行', '农商行'];
         if ($scope === 'watch' || $scope === 'all') {
             return $scope;
         }
-        if (str_starts_with($scope, 'board:') && in_array(substr($scope, 6), $boards, true)) {
+        if (str_starts_with($scope, 'board:') && in_array(substr($scope, 6), self::BOARDS, true)) {
             return $scope;
         }
         return 'all';

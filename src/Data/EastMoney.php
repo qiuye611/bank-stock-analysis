@@ -8,18 +8,20 @@ use Bank\Universe;
 
 final class EastMoney
 {
+    private const ADJUSTMENT_KEY = 'data.quote_adjustment.';
+
     public function __construct(private Db $db, private Http $http = new Http())
     {
     }
 
-    public function syncQuotes(?callable $progress = null, ?string $closeDate = null, array $suspended = []): array
+    public function syncQuotes(?callable $progress = null, ?string $closeDate = null, array $suspended = [], int $adjustment = 1): array
     {
         $stocks = $this->db->all(
             'SELECT ts_code, name, is_index FROM stocks WHERE enabled = 1 OR ts_code = :index ORDER BY is_index DESC, sort_order',
             ['index' => $closeDate === null ? '' : 'BK0475']
         );
         if ($closeDate !== null) {
-            $coverage = $this->closeCoverage($closeDate, $suspended);
+            $coverage = $this->closeCoverage($closeDate, $suspended, $adjustment);
             $pending = array_merge(['BK0475'], $coverage['missing_adjusted'], $coverage['missing_execution']);
             $stocks = array_filter($stocks, static fn (array $stock): bool => in_array($stock['ts_code'], $pending, true));
         }
@@ -32,20 +34,29 @@ final class EastMoney
             $code = (string) $stock['ts_code'];
             $secid = Universe::secid($code);
             $isIndex = (int) $stock['is_index'] === 1;
-            $rows = $this->kline($secid, 1, $closeDate);
+            $mode = $isIndex ? 1 : $adjustment;
+            $label = [0 => '不复权', 1 => '前复权', 2 => '后复权'][$mode];
+            $rows = $this->kline($secid, $mode, $closeDate);
             if (!$rows || ($closeDate !== null && !$this->hasClosingBar($rows, $closeDate))) {
                 $failed[] = $code;
                 if ($progress) {
-                    $progress($code . ($closeDate === null ? ' 前复权日线为空' : ' 缺少 ' . $closeDate . ' 前复权收盘行情'));
+                    $progress($code . ($closeDate === null ? ' ' . $label . '日线为空' : ' 缺少 ' . $closeDate . ' ' . $label . '收盘行情'));
+                }
+                continue;
+            }
+            if (!$isIndex && !$this->canUseAdjustment($code, $mode, $rows)) {
+                $failed[] = $code;
+                if ($progress) {
+                    $progress($code . ' 历史行情未补齐，暂无法切换到' . $label);
                 }
                 continue;
             }
             $rawRows = [];
             if (!$isIndex) {
-                if ($progress) {
-                    $progress($code . ' 已取得前复权日线 ' . count($rows) . ' 根，正在拉取未复权行情');
+                if ($progress && $mode !== 0) {
+                    $progress($code . ' 已取得' . $label . '日线 ' . count($rows) . ' 根，正在拉取未复权行情');
                 }
-                $rawRows = $this->kline($secid, 0, $closeDate);
+                $rawRows = $mode === 0 ? $rows : $this->kline($secid, 0, $closeDate);
                 if (!$rawRows || ($closeDate !== null && !$this->hasClosingBar($rawRows, $closeDate))) {
                     $executionFailed[] = $code;
                     if ($closeDate !== null) {
@@ -55,11 +66,11 @@ final class EastMoney
                         continue;
                     }
                     if ($progress) {
-                        $progress($code . ' 未复权行情为空，本轮保存前复权日线');
+                        $progress($code . ' 未复权行情为空，本轮保存' . $label . '日线');
                     }
                 }
             }
-            $this->db->transaction(function () use ($rows, $rawRows, $code, &$saved, &$executionSaved): void {
+            $this->db->transaction(function () use ($rows, $rawRows, $code, $mode, $isIndex, &$saved, &$executionSaved): void {
                 $prev = null;
                 foreach ($rows as $row) {
                     $pct = $prev && $prev > 0 ? ($row['close'] / $prev - 1) * 100 : ($row['pct'] ?? null);
@@ -79,6 +90,9 @@ final class EastMoney
                     $saved++;
                 }
                 $executionSaved += $this->saveExecutionQuotes($code, $rawRows);
+                if (!$isIndex) {
+                    $this->db->upsert('settings', ['k' => self::ADJUSTMENT_KEY . $code, 'v' => (string) $mode], ['k']);
+                }
             });
             if (!$isIndex) {
                 $stockSaved += count($rows);
@@ -94,7 +108,7 @@ final class EastMoney
         ];
     }
 
-    public function closeCoverage(string $date, array $suspended = []): array
+    public function closeCoverage(string $date, array $suspended = [], int $adjustment = 1): array
     {
         $stocks = $this->db->all(
             'SELECT s.ts_code, q.ts_code AS adjusted, x.ts_code AS execution
@@ -107,7 +121,12 @@ final class EastMoney
             ['adjusted_date' => $date, 'execution_date' => $date]
         );
         $active = array_filter($stocks, static fn (array $stock): bool => !in_array($stock['ts_code'], $suspended, true));
-        $missingAdjusted = array_column(array_filter($active, static fn (array $stock): bool => $stock['adjusted'] === null), 'ts_code');
+        $quoteModes = array_column($this->db->all('SELECT k, v FROM settings WHERE k LIKE ?', [self::ADJUSTMENT_KEY . '%']), 'v', 'k');
+        $missingAdjusted = array_column(array_filter(
+            $active,
+            static fn (array $stock): bool => $stock['adjusted'] === null
+                || (int) ($quoteModes[self::ADJUSTMENT_KEY . $stock['ts_code']] ?? 1) !== $adjustment
+        ), 'ts_code');
         $missingExecution = array_column(array_filter($active, static fn (array $stock): bool => $stock['execution'] === null), 'ts_code');
         $index = $this->db->value(
             "SELECT ts_code FROM daily_quotes WHERE ts_code = 'BK0475' AND trade_date = :date AND open > 0 AND close > 0 AND volume > 0",
@@ -115,6 +134,7 @@ final class EastMoney
         ) !== null;
         return [
             'date' => $date,
+            'adjustment' => ['raw', 'qfq', 'hfq'][$adjustment],
             'expected_banks' => count($active),
             'suspended' => array_values(array_intersect(array_column($stocks, 'ts_code'), $suspended)),
             'adjusted_banks' => count($active) - count($missingAdjusted),
@@ -124,6 +144,16 @@ final class EastMoney
             'index_present' => $index,
             'ready' => $index && count($active) > 0 && !$missingAdjusted && !$missingExecution,
         ];
+    }
+
+    private function canUseAdjustment(string $code, int $mode, array $rows): bool
+    {
+        $savedMode = $this->db->value('SELECT v FROM settings WHERE k = ?', [self::ADJUSTMENT_KEY . $code]);
+        if ((int) ($savedMode ?? 1) === $mode) {
+            return true;
+        }
+        $dates = array_column($this->db->all('SELECT trade_date FROM daily_quotes WHERE ts_code = ?', [$code]), 'trade_date');
+        return !array_diff($dates, array_column($rows, 'date'));
     }
 
     private function hasClosingBar(array $rows, string $date): bool

@@ -47,6 +47,15 @@ final class Settings
         return $value === '1' || $value === 'true' || $value === 'on';
     }
 
+    public function quoteAdjustment(): int
+    {
+        return match (strtolower(trim((string) $this->get('data.adjust')))) {
+            'hfq', '2' => 2,
+            'raw', 'none', 'bfq', '0' => 0,
+            default => 1,
+        };
+    }
+
     public function set(string $key, string $value): void
     {
         $this->db->upsert('settings', ['k' => $key, 'v' => $value], ['k']);

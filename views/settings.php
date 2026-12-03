@@ -36,7 +36,13 @@
                 <?php endforeach; ?>
               </select>
             </label>
-            <label>复权<input name="settings[data.adjust]" value="<?= e($val('data.adjust', 'qfq')) ?>"></label>
+            <label>复权
+              <select name="settings[data.adjust]">
+                <option value="qfq" <?= $s->quoteAdjustment() === 1 ? 'selected' : '' ?>>前复权</option>
+                <option value="hfq" <?= $s->quoteAdjustment() === 2 ? 'selected' : '' ?>>后复权</option>
+                <option value="raw" <?= $s->quoteAdjustment() === 0 ? 'selected' : '' ?>>不复权</option>
+              </select>
+            </label>
             <label>Tushare Token<input name="settings[data.tushare_token]" value="<?= e($val('data.tushare_token')) ?>" autocomplete="off"></label>
           </div>
         </section>
@@ -176,4 +182,45 @@
       </ul>
     </section>
   </div>
+  <section class="panel" id="fundamentals">
+    <header><h2>银行基本面</h2></header>
+    <form class="form" method="post">
+      <input type="hidden" name="action" value="fundamentals_save">
+      <input type="hidden" name="csrf" value="<?= e($fundamentalsCsrf) ?>">
+      <input type="hidden" name="back" value="index.php?page=settings&date=<?= e($asOf) ?>&scope=<?= e($scope) ?>">
+      <div class="settings-fields settings-parameters">
+        <label>股票<select name="code" required>
+          <option value="">请选择</option>
+          <?php foreach ($stocks as $stock): if ((int) $stock['is_index'] === 1) continue; ?>
+            <option value="<?= e($stock['ts_code']) ?>"><?= e($stock['name'] . ' ' . $stock['ts_code']) ?></option>
+          <?php endforeach; ?>
+        </select></label>
+        <label>实际披露日期<input type="date" name="report_date" max="<?= e(date('Y-m-d')) ?>" required></label>
+        <label>ROE（%）<input type="number" name="roe" step="any"></label>
+        <label>不良率（%）<input type="number" name="npl_ratio" min="0" max="100" step="any"></label>
+        <label>拨备覆盖率（%）<input type="number" name="provision" min="0" step="any"></label>
+        <label>净息差（%）<input type="number" name="nim" step="any"></label>
+      </div>
+      <p class="muted">至少填一项。同一股票和披露日再次保存时，只更新本次填写的指标。</p>
+      <button class="btn ghost">保存基本面</button>
+    </form>
+    <?php if ($fundamentals): ?>
+      <div class="table-wrap">
+        <table class="grid">
+          <thead><tr><th>股票</th><th>披露日期</th><th>ROE</th><th>不良率</th><th>拨备覆盖率</th><th>净息差</th></tr></thead>
+          <tbody>
+          <?php foreach ($fundamentals as $item): ?>
+            <tr>
+              <td><?= e($item['name']) ?> <span class="muted num"><?= e($item['ts_code']) ?></span></td>
+              <td class="num"><?= e($item['report_date']) ?></td>
+              <?php foreach (['roe', 'npl_ratio', 'provision', 'nim'] as $field): ?>
+                <td class="num"><?= pct(num_or_null($item[$field]), 2) ?></td>
+              <?php endforeach; ?>
+            </tr>
+          <?php endforeach; ?>
+          </tbody>
+        </table>
+      </div>
+    <?php endif; ?>
+  </section>
 </div>

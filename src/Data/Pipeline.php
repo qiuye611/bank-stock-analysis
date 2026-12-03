@@ -36,18 +36,13 @@ final class Pipeline
             if (in_array('all', $steps, true) || in_array('quotes', $steps, true)) {
                 $say('拉取日线行情');
                 $source = new EastMoney($this->db);
-                $report['quotes'] = $source->syncQuotes($say, $closeDate, $suspended);
+                $adjustment = $this->settings->quoteAdjustment();
+                $report['quotes'] = $source->syncQuotes($say, $closeDate, $suspended, $adjustment);
                 $this->logger->info('data', 'quotes', json_encode($report['quotes'], JSON_UNESCAPED_UNICODE));
                 if ($closeDate !== null) {
-                    $report['coverage'] = $source->closeCoverage($closeDate, $suspended);
+                    $report['coverage'] = $source->closeCoverage($closeDate, $suspended, $adjustment);
                     $report['coverage']['ready'] = $report['coverage']['ready']
                         && !in_array('BK0475', $report['quotes']['failed'], true);
-                    if (!$report['coverage']['ready']) {
-                        $this->logger->write('pipeline', 'daily_close', 'waiting', json_encode($report['coverage'], JSON_UNESCAPED_UNICODE));
-                        $this->status('waiting', $report);
-                        $say('收盘行情尚未齐全，等待下次重试');
-                        return $report;
-                    }
                 }
             }
             $token = trim((string) $this->settings->get('data.tushare_token', ''));
@@ -80,9 +75,15 @@ final class Pipeline
                 $report['flow'] = (new EastMoney($this->db))->syncCapitalFlow($say);
                 $this->logger->info('data', 'flow', json_encode($report['flow'], JSON_UNESCAPED_UNICODE));
             }
+            if (isset($report['coverage']) && !$report['coverage']['ready']) {
+                $this->logger->write('pipeline', 'daily_close', 'waiting', json_encode($report['coverage'], JSON_UNESCAPED_UNICODE));
+                $this->status('waiting', $report);
+                $say('收盘行情尚未齐全，等待下次重试');
+                return $report;
+            }
             if (in_array('all', $steps, true) || in_array('factors', $steps, true)) {
                 $say('计算指标、估值分位、板块状态与七级价格带');
-                $report['factors'] = (new Calculator($this->db))->rebuild();
+                $report['factors'] = (new Calculator($this->db))->rebuild($this->settings);
                 $this->logger->info('factor', 'rebuild', json_encode($report['factors'], JSON_UNESCAPED_UNICODE));
                 $say('指标完成');
             }

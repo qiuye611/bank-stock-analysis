@@ -154,8 +154,8 @@ final class Engine
 
         $stats = $this->rollingStats($code, (float) $params['kelly_p'], (float) $params['kelly_b']);
         $health = $this->db->one(
-            'SELECT position_factor, decay_status FROM signal_health WHERE ts_code = :c ORDER BY as_of_date DESC, id DESC LIMIT 1',
-            ['c' => $code]
+            'SELECT position_factor, decay_status FROM signal_health WHERE ts_code = :c AND as_of_date <= :d ORDER BY as_of_date DESC, id DESC LIMIT 1',
+            ['c' => $code, 'd' => $date]
         );
         $factor = $health ? (float) $health['position_factor'] : 1.0;
         $atr = (float) ($bar['atr20'] ?? 0);

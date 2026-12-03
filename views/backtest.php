@@ -5,7 +5,13 @@
     <label>股票
       <select name="code">
         <option value="">范围前 8 只</option>
-        <?php foreach ($stocks as $stock): ?><option value="<?= e($stock['ts_code']) ?>"><?= e($stock['name']) ?></option><?php endforeach; ?>
+        <option value="scope:all">当前范围全部</option>
+        <optgroup label="整个板块">
+          <?php foreach ($boards as $board): ?><option value="board:<?= e($board) ?>"><?= e($board) ?>（全部）</option><?php endforeach; ?>
+        </optgroup>
+        <optgroup label="单只股票">
+          <?php foreach ($stocks as $stock): ?><option value="<?= e($stock['ts_code']) ?>"><?= e($stock['name']) ?></option><?php endforeach; ?>
+        </optgroup>
       </select>
     </label>
     <label>开始<input type="date" name="start" value="<?= e(date('Y-m-d', strtotime($completedEnd . ' -3 years'))) ?>"></label>
@@ -36,6 +42,7 @@ if (!$data) {
 }
 ?>
 <?php if (!empty($data['error'])): ?><div class="empty"><?= e($data['error']) ?></div><?php endif; ?>
+<?php if (isset($data['stock_count'])): ?><p class="muted">选股范围 <?= (int) $data['stock_count'] ?> 只</p><?php endif; ?>
 <?php foreach ($data['warnings'] ?? [] as $warning): ?><p class="muted"><?= e($warning) ?></p><?php endforeach; ?>
 <?php if (!empty($data['strategies'])): ?>
   <div id="equity" class="chart"></div>
@@ -86,16 +93,18 @@ if (!$data) {
   }, $data['strategies']), JSON_UNESCAPED_UNICODE) ?></script>
 <?php endif; ?>
 <?php if (!empty($data['summary'])): ?>
+  <?php $levelNames = ['strong_support' => '强支撑', 'weak_support' => '弱支撑', 'pivot' => '分水岭', 'weak_resistance' => '弱压力', 'strong_resistance' => '强压力', 'take_profit' => '止盈', 'stop_loss' => '止损']; ?>
   <div class="table-wrap">
   <table class="grid">
-    <thead><tr><th>档位</th><th>触及率</th><th>守住率</th><th>触及次数</th><th>备注</th></tr></thead>
+    <thead><tr><th>档位</th><th>触及率</th><th>守住率</th><th>触及次数</th><th>样本数</th><th>备注</th></tr></thead>
     <tbody>
     <?php foreach ($data['summary'] as $row): ?>
       <tr>
-        <td><?= e($row['name']) ?></td>
+        <td><?= e($levelNames[$row['name']] ?? $row['name']) ?></td>
         <td class="num"><?= $row['touch_rate'] === null ? '—' : pct($row['touch_rate'] * 100, 2) ?></td>
         <td class="num"><?= $row['hold_rate'] === null ? '—' : pct($row['hold_rate'] * 100, 2) ?></td>
         <td class="num"><?= (int) $row['touch'] ?></td>
+        <td class="num"><?= (int) ($row['base'] ?? 0) ?></td>
         <td><?= e($row['note']) ?></td>
       </tr>
     <?php endforeach; ?>
@@ -103,7 +112,7 @@ if (!$data) {
   </table>
   </div>
   <?php if (!empty($data['evaluation'])): ?><p class="muted">用档位生成后的下一交易日检验触及。</p><?php endif; ?>
-  <p class="muted">守住：支撑被触及后第 <?= (int) ($data['hold_days'] ?? 5) ?> 日收盘仍不低于该档，压力则不高于该档。止损档显示击穿后继续下跌的比例。</p>
+  <p class="muted">触及后第 <?= (int) ($data['hold_days'] ?? 5) ?> 个交易日，支撑与止盈看收盘是否仍在档位或以上，压力看是否仍在档位或以下，分水岭看是否留在档位生成时所在的一侧。止损用收盘击穿触发，统计后续继续下跌的比例。</p>
 <?php endif; ?>
 <?php if (!empty($data['rows'])): ?>
   <p><?= e($data['note'] ?? '') ?> 切分日 <?= e((string) ($data['cut'] ?? '')) ?></p>

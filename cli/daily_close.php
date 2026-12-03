@@ -63,20 +63,33 @@ try {
     $settings = new Settings($db);
     $suspended = $config['app']['close_suspensions'][$date] ?? [];
     $lastSuccess = $settings->get('data.close_last_success');
+    $coverage = (new EastMoney($db))->closeCoverage($date, $suspended, $settings->quoteAdjustment());
     if ($check) {
         $print([
             'driver' => $db->driver(),
             'market_closed' => $closed,
             'last_success' => $lastSuccess,
-            'coverage' => (new EastMoney($db))->closeCoverage($date, $suspended),
+            'coverage' => $coverage,
+            'reference_sync_date' => $settings->get('data.close_reference_date'),
         ]);
         exit(0);
     }
     $logger = new Logger($db);
     $report = [];
-    if ($lastSuccess !== $date || !(new EastMoney($db))->closeCoverage($date, $suspended)['ready']) {
+    $refreshQuotes = $lastSuccess !== $date || !$coverage['ready'];
+    $refreshReference = $settings->get('data.close_reference_date') !== $date;
+    if ($refreshQuotes || $refreshReference) {
+        $steps = $refreshQuotes ? ['quotes'] : [];
+        if ($refreshReference) {
+            array_push($steps, 'valuation', 'dividend', 'macro', 'flow');
+        }
+        array_push($steps, 'factors', 'signals', 'narrative', 'health');
         $pipeline = new Pipeline($db, $settings, $logger);
-        $report = $pipeline->run(['quotes', 'factors', 'signals', 'narrative', 'health'], $say, $date, $suspended);
+        $report = $pipeline->run($steps, $say, $date, $suspended);
+        $report['coverage'] ??= $coverage;
+        if ($refreshReference) {
+            $settings->set('data.close_reference_date', $date);
+        }
         if (!$report['coverage']['ready']) {
             $print($report);
             exit(2);
