@@ -14,24 +14,36 @@ final class EastMoney
 
     public function syncQuotes(callable $progress = null): array
     {
-        $stocks = $this->db->all('SELECT ts_code, name FROM stocks WHERE enabled = 1 ORDER BY is_index DESC, sort_order');
+        $stocks = $this->db->all('SELECT ts_code, name, is_index FROM stocks WHERE enabled = 1 ORDER BY is_index DESC, sort_order');
         $saved = 0;
+        $stockSaved = 0;
         $executionSaved = 0;
         $failed = [];
         $executionFailed = [];
         foreach ($stocks as $stock) {
             $code = (string) $stock['ts_code'];
-            $rows = $this->kline(Universe::secid($code));
+            $secid = Universe::secid($code);
+            $isIndex = (int) $stock['is_index'] === 1;
+            $rows = $this->kline($secid);
             if (!$rows) {
                 $failed[] = $code;
                 if ($progress) {
-                    $progress($code . ' 行情为空');
+                    $progress($code . ' 前复权日线为空');
                 }
                 continue;
             }
-            $rawRows = $stock['is_index'] ? [] : $this->kline(Universe::secid($code), 0);
-            if (!$stock['is_index'] && !$rawRows) {
-                $executionFailed[] = $code;
+            $rawRows = [];
+            if (!$isIndex) {
+                if ($progress) {
+                    $progress($code . ' 已取得前复权日线 ' . count($rows) . ' 根，正在拉取未复权行情');
+                }
+                $rawRows = $this->kline($secid, 0);
+                if (!$rawRows) {
+                    $executionFailed[] = $code;
+                    if ($progress) {
+                        $progress($code . ' 未复权行情为空，本轮保存前复权日线');
+                    }
+                }
             }
             $this->db->transaction(function () use ($rows, $rawRows, $code, &$saved, &$executionSaved): void {
                 $prev = null;
@@ -54,12 +66,18 @@ final class EastMoney
                 }
                 $executionSaved += $this->saveExecutionQuotes($code, $rawRows);
             });
+            if (!$isIndex) {
+                $stockSaved += count($rows);
+            }
             if ($progress) {
                 $progress($stock['name'] . ' 行情 ' . count($rows) . ' 根');
             }
             usleep(120000);
         }
-        return ['rows' => $saved, 'failed' => $failed, 'execution_rows' => $executionSaved, 'execution_failed' => $executionFailed];
+        return [
+            'rows' => $saved, 'stock_rows' => $stockSaved, 'failed' => $failed,
+            'execution_rows' => $executionSaved, 'execution_failed' => $executionFailed,
+        ];
     }
 
     /** @param list<array{date:string,open:float,close:float,change:?float}> $rows */
@@ -245,12 +263,13 @@ final class EastMoney
         $url = 'http://push2his.eastmoney.com/api/qt/stock/kline/get?secid=' . rawurlencode($secid)
             . '&fields1=f1,f2,f3,f4,f5,f6&fields2=f51,f52,f53,f54,f55,f56,f57,f58,f59,f60,f61'
             . '&klt=101&fqt=' . $adjust . '&beg=20180101&end=20500101&lmt=10000';
-        $request = $adjust === 0 ? $url . '&ut=fa5fd1943c7b386f172d6893dbfba10b' : $url;
+        $serviceUrl = $url . '&ut=fa5fd1943c7b386f172d6893dbfba10b';
+        [$request, $retry] = $adjust === 0 ? [$serviceUrl, $url] : [$url, $serviceUrl];
         $json = $this->http->getJson($request);
         $lines = $json['data']['klines'] ?? [];
         if (!is_array($lines) || !$lines) {
             usleep(400000);
-            $json = $this->http->getJson($url);
+            $json = $this->http->getJson($retry);
             $lines = $json['data']['klines'] ?? [];
         }
         if (!is_array($lines)) {
