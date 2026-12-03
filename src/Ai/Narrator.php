@@ -90,6 +90,37 @@ final class Narrator
         return $result['data'];
     }
 
+    /** @return array{ok:bool,message:string} */
+    public function testConnection(): array
+    {
+        $key = trim((string) $this->settings->get('deepseek.key', ''));
+        if ($key === '') {
+            return ['ok' => false, 'message' => '请先保存 DeepSeek API Key'];
+        }
+        $status = null;
+        $response = $this->requestCompletion($key, [
+            'messages' => [['role' => 'user', 'content' => '只回复 OK。']],
+            'max_tokens' => 64,
+        ], 15, $status);
+        $message = $response['choices'][0]['message'] ?? null;
+        if ($status === 200 && is_array($message)) {
+            foreach (['content', 'reasoning_content'] as $field) {
+                if (is_string($message[$field] ?? null) && trim($message[$field]) !== '') {
+                    return ['ok' => true, 'message' => 'DeepSeek 接口调用成功'];
+                }
+            }
+        }
+        return ['ok' => false, 'message' => match ($status) {
+            null => 'DeepSeek 接口无响应，请检查服务器网络',
+            400, 404, 422 => 'DeepSeek 拒绝请求，请检查模型名称和接口权限',
+            401, 403 => 'DeepSeek 认证失败，请检查 API Key 和权限',
+            402 => 'DeepSeek 账户余额不足',
+            429 => 'DeepSeek 请求频率受限，请稍后重试',
+            200 => 'DeepSeek 接口已响应，但未返回模型内容',
+            default => 'DeepSeek 接口调用失败（HTTP ' . $status . '）',
+        }];
+    }
+
     /** @param array<string,mixed> $context @return array{source:string,data:array<string,mixed>} */
     private function explain(array $context, string $instruction): array
     {
@@ -111,9 +142,7 @@ final class Narrator
     /** @param array<string,mixed> $context @return array<string,mixed>|null */
     private function callModel(string $key, string $instruction, array $context): ?array
     {
-        $model = (string) $this->settings->get('deepseek.model', 'deepseek-chat');
         $payload = [
-            'model' => $model,
             'messages' => [
                 ['role' => 'system', 'content' => '你是量化研究助手。只解释给定的结构化数据，不新增价格、仓位或方向。必须输出 json。' . $instruction],
                 ['role' => 'user', 'content' => json_encode($context, JSON_UNESCAPED_UNICODE)],
@@ -121,18 +150,24 @@ final class Narrator
             'response_format' => ['type' => 'json_object'],
             'max_tokens' => 800,
         ];
-        $json = $this->http->postJson(
-            'https://api.deepseek.com/chat/completions',
-            $payload,
-            30,
-            ['Authorization: Bearer ' . $key]
-        );
+        $json = $this->requestCompletion($key, $payload);
         $content = $json['choices'][0]['message']['content'] ?? '';
         if (!is_string($content) || trim($content) === '' || trim($content) === '{}') {
             return null;
         }
         $decoded = json_decode($content, true);
         return is_array($decoded) ? $decoded : null;
+    }
+
+    private function requestCompletion(string $key, array $payload, int $timeout = 30, ?int &$status = null): ?array
+    {
+        return $this->http->postJson(
+            'https://api.deepseek.com/chat/completions',
+            ['model' => (string) $this->settings->get('deepseek.model', 'deepseek-chat')] + $payload,
+            $timeout,
+            ['Authorization: Bearer ' . $key],
+            $status
+        );
     }
 
     /** @param array<string,mixed> $context @return array<string,mixed> */

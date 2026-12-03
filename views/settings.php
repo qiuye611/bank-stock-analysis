@@ -1,28 +1,27 @@
 <?php $s = $settings; $val = static fn (string $k, string $d = ''): string => (string) ($s->get($k, $d) ?? $d); ?>
 <div class="settings-page">
-  <section class="panel settings-tasks" aria-labelledby="settings-tasks-title">
-    <header>
-      <h2 id="settings-tasks-title">手动任务</h2>
-      <?php if ($status): ?>
-        <p class="settings-status" data-state="<?= e($status['state'] ?? '') ?>">
-          管道状态：<?= e($status['state'] ?? '') ?> · <span class="num"><?= e($status['at'] ?? '') ?></span>
-        </p>
-      <?php endif; ?>
-    </header>
+  <section class="panel settings-tasks" id="settings-tasks" aria-labelledby="settings-tasks-title">
+    <?php $activityPart = 'status'; require __DIR__ . '/settings_activity.php'; ?>
     <div class="settings-task-bar">
       <div class="settings-task-actions">
         <form method="post" class="inline"><input type="hidden" name="action" value="run_pipeline"><input type="hidden" name="steps" value="all"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn">后台拉取并计算</button></form>
         <form method="post" class="inline"><input type="hidden" name="action" value="recalc"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">仅重算指标与信号</button></form>
         <form method="post" class="inline"><input type="hidden" name="action" value="test_push"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">测试飞书</button></form>
-        <form method="post" class="inline"><input type="hidden" name="action" value="test_dingtalk"><input type="hidden" name="dingtalk_csrf" value="<?= e($dingTalkCsrf) ?>"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">测试钉钉</button></form>
+        <form method="post" class="inline" id="dingtalk-test-form"><input type="hidden" name="action" value="test_dingtalk"><input type="hidden" name="dingtalk_csrf" value="<?= e($dingTalkCsrf) ?>"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">测试钉钉</button></form>
         <form method="post" class="inline"><input type="hidden" name="action" value="backup"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">导出 SQL</button></form>
       </div>
       <form method="post" class="inline settings-demo"><input type="hidden" name="action" value="run_pipeline"><input type="hidden" name="steps" value="demo,factors,signals,narrative,health"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">写入演示行情并计算</button></form>
     </div>
   </section>
-  <form method="post" class="settings">
+  <form method="post" id="deepseek-test-form" hidden>
+    <input type="hidden" name="action" value="test_deepseek">
+    <input type="hidden" name="deepseek_csrf" value="<?= e($deepSeekCsrf) ?>">
+    <input type="hidden" name="back" value="index.php?page=settings">
+  </form>
+  <form method="post" class="settings" id="settings-config">
     <input type="hidden" name="action" value="save_settings">
     <input type="hidden" name="dingtalk_csrf" value="<?= e($dingTalkCsrf) ?>">
+    <input type="hidden" name="deepseek_csrf" value="<?= e($deepSeekCsrf) ?>">
     <input type="hidden" name="back" value="index.php?page=settings&date=<?= e($asOf) ?>&scope=<?= e($scope) ?>">
     <div class="settings-columns">
       <div class="settings-column">
@@ -60,7 +59,7 @@
             <label class="check"><input type="checkbox" name="settings[feishu.merge]" <?= $s->enabled('feishu.merge', true) ? 'checked' : '' ?>> 合并为一条</label>
           </div>
         </section>
-        <section class="panel">
+        <section class="panel" id="settings-dingtalk">
           <header><h2>钉钉机器人</h2></header>
           <div class="settings-fields">
             <label class="settings-wide">Webhook<input type="password" name="dingtalk[webhook]" placeholder="<?= $val('dingtalk.webhook') !== '' ? '已配置，留空保留' : '粘贴群自定义机器人 Webhook' ?>" autocomplete="new-password"></label>
@@ -74,15 +73,27 @@
               <label class="check"><input type="checkbox" name="dingtalk[clear_secret]" value="1"> 清除已保存的加签密钥</label>
             <?php endif; ?>
           </div>
+          <div class="settings-test-actions">
+            <button class="btn ghost" type="submit" form="dingtalk-test-form">测试通知</button>
+            <span class="muted">测试使用已保存配置</span>
+          </div>
         </section>
-        <section class="panel">
+        <section class="panel" id="settings-deepseek">
           <header><h2>DeepSeek 叙述</h2></header>
           <div class="settings-fields">
-            <label>API Key<input name="settings[deepseek.key]" value="<?= e($val('deepseek.key')) ?>" autocomplete="off"></label>
+            <label>API Key<input type="password" name="settings[deepseek.key]" placeholder="<?= e($deepSeekKeyMask ?: '填写 DeepSeek API Key') ?>" autocomplete="new-password" aria-describedby="deepseek-key-tip"></label>
             <label>模型<input name="settings[deepseek.model]" value="<?= e($val('deepseek.model', 'deepseek-chat')) ?>"></label>
           </div>
+          <p class="muted" id="deepseek-key-tip">留空保留已保存的 Key。</p>
           <div class="settings-checks">
             <label class="check"><input type="checkbox" name="settings[deepseek.enabled]" <?= $s->enabled('deepseek.enabled') ? 'checked' : '' ?>> 启用。失败时用本地模板，推送不中断</label>
+            <?php if ($deepSeekKeyMask !== ''): ?>
+              <label class="check"><input type="checkbox" name="clear_deepseek_key" value="1"> 清除已保存的 Key</label>
+            <?php endif; ?>
+          </div>
+          <div class="settings-test-actions">
+            <button class="btn ghost" type="submit" form="deepseek-test-form">测试接口</button>
+            <span class="muted">测试使用已保存的 Key 和模型</span>
           </div>
         </section>
       </div>
@@ -115,12 +126,12 @@
         </section>
       </div>
     </div>
-    <div class="settings-save">
+    <div class="settings-save" id="settings-save">
       <button class="btn" type="submit">保存配置</button>
     </div>
   </form>
   <div class="settings-records">
-    <section class="panel">
+    <section class="panel" id="settings-stock-pool">
       <header><h2>股票池</h2></header>
       <form method="post" class="settings-stock-form">
         <input type="hidden" name="action" value="stock_save">
@@ -171,15 +182,7 @@
     </section>
     <section class="panel">
       <header><h2>操作日志</h2></header>
-      <ul class="timeline settings-logs">
-        <?php foreach ($logs as $log): ?>
-          <li>
-            <b class="num"><?= e($log['created_at']) ?></b>
-            <span><?= e($log['category']) ?>/<?= e($log['action']) ?> · <span data-result="<?= e($log['result']) ?>"><?= e($log['result']) ?></span></span>
-            <span class="muted"><?= e($log['detail']) ?></span>
-          </li>
-        <?php endforeach; ?>
-      </ul>
+      <?php $activityPart = 'logs'; require __DIR__ . '/settings_activity.php'; ?>
     </section>
   </div>
   <section class="panel" id="fundamentals">
@@ -204,6 +207,7 @@
       <p class="muted">至少填一项。同一股票和披露日再次保存时，只更新本次填写的指标。</p>
       <button class="btn ghost">保存基本面</button>
     </form>
+    <div id="settings-fundamentals-data">
     <?php if ($fundamentals): ?>
       <div class="table-wrap">
         <table class="grid">
@@ -222,5 +226,6 @@
         </table>
       </div>
     <?php endif; ?>
+    </div>
   </section>
 </div>

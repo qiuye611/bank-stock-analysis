@@ -84,11 +84,38 @@
 }
 .settings-checks input { flex: none; margin: 0; }
 
+.settings-test-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs);
+  margin-top: var(--space-sm);
+  font-size: var(--text-sm);
+}
+
+#deepseek-key-tip { margin-top: var(--space-2xs); font-size: var(--text-sm); }
+
+.settings-feedback {
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-pill);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  font-size: var(--text-sm);
+  overflow-wrap: anywhere;
+}
+
+.panel > .settings-feedback { margin-bottom: var(--space-sm); }
+.top > .settings-feedback { flex-basis: 100%; }
+.settings-feedback[data-state="ok"] { color: var(--color-success); }
+.settings-feedback[data-state="error"] { color: var(--color-error); }
+
 .settings-save {
   position: sticky;
   inset-block-end: 0;
   z-index: var(--z-raised);
   display: flex;
+  align-items: center;
+  gap: var(--space-xs);
   justify-content: flex-end;
   padding: var(--space-xs) var(--space-sm);
   border: 1px solid var(--color-rule);

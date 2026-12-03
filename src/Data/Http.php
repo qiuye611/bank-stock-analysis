@@ -15,8 +15,9 @@ final class Http
         return is_array($json) ? $json : null;
     }
 
-    public function postJson(string $url, array $payload, int $timeout = 30, array $headers = []): ?array
+    public function postJson(string $url, array $payload, int $timeout = 30, array $headers = [], ?int &$status = null): ?array
     {
+        $status = null;
         $body = json_encode($payload, JSON_UNESCAPED_UNICODE);
         $headerLines = array_merge(['Content-Type: application/json'], $headers);
         if (function_exists('curl_init')) {
@@ -30,6 +31,7 @@ final class Http
                 CURLOPT_CONNECTTIMEOUT => 10,
             ]);
             $raw = curl_exec($ch);
+            $status = (int) curl_getinfo($ch, CURLINFO_RESPONSE_CODE) ?: null;
             curl_close($ch);
             if (!is_string($raw) || $raw === '') {
                 return null;

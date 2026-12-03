@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace Bank\Web;
 
+use Bank\Ai\Narrator;
 use Bank\Backtest\Runner;
 use Bank\Data\Pipeline;
 use Bank\Db;
@@ -378,12 +379,18 @@ final class Controller
     private function settings(): void
     {
         $logs = $this->db->all('SELECT * FROM operation_logs ORDER BY id DESC LIMIT 40');
+        $statusPath = root_path() . '/storage/pipeline.status.json';
+        $status = is_file($statusPath) ? json_decode((string) file_get_contents($statusPath), true) : null;
+        if (($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'GET' && ($_SERVER['HTTP_X_SETTINGS_ASYNC'] ?? '') === 'activity') {
+            $activityPart = 'all';
+            require root_path() . '/views/settings_activity.php';
+            return;
+        }
         $stocks = $this->db->all('SELECT * FROM stocks ORDER BY is_index, sort_order');
         $fundamentals = $this->db->all(
             'SELECT f.*, s.name FROM fundamentals f JOIN stocks s ON s.ts_code = f.ts_code ORDER BY f.report_date DESC, f.ts_code LIMIT 30'
         );
-        $statusPath = root_path() . '/storage/pipeline.status.json';
-        $status = is_file($statusPath) ? json_decode((string) file_get_contents($statusPath), true) : null;
+        $deepSeekKey = trim((string) $this->settings->get('deepseek.key', ''));
         $this->render('settings', [
             'title' => '系统设置',
             'logs' => $logs,
@@ -393,6 +400,10 @@ final class Controller
             'settings' => $this->settings,
             'stockPoolCsrf' => $_SESSION['stock_pool_csrf'] ??= bin2hex(random_bytes(24)),
             'dingTalkCsrf' => $_SESSION['dingtalk_csrf'] ??= bin2hex(random_bytes(24)),
+            'deepSeekCsrf' => $_SESSION['deepseek_csrf'] ??= bin2hex(random_bytes(24)),
+            'deepSeekKeyMask' => mb_strlen($deepSeekKey) > 8
+                ? mb_substr($deepSeekKey, 0, 4) . '****' . mb_substr($deepSeekKey, -4)
+                : ($deepSeekKey === '' ? '' : '****'),
             'fundamentalsCsrf' => $_SESSION['fundamentals_csrf'] ??= bin2hex(random_bytes(24)),
         ]);
     }
@@ -413,6 +424,7 @@ final class Controller
                 'recalc' => $this->recalc(),
                 'test_push' => $this->testPush(),
                 'test_dingtalk' => $this->testDingTalk(),
+                'test_deepseek' => $this->testDeepSeek(),
                 'backup' => $this->backup(),
                 'watch_add' => $this->watchAdd(),
                 'watch_remove' => $this->watchRemove(),
@@ -434,6 +446,10 @@ final class Controller
             if (str_starts_with($action, 'trade_')) {
                 redirect('index.php?' . http_build_query(['page' => 'trading', 'code' => $this->code((string) ($_POST['code'] ?? ''))]));
             }
+        }
+        if (($_GET['page'] ?? '') === 'settings' && ($_SERVER['HTTP_X_SETTINGS_ASYNC'] ?? '') === '1') {
+            $this->settings();
+            return;
         }
         redirect($back);
     }
@@ -657,6 +673,13 @@ final class Controller
             }
             $pairs[$key] = trim((string) $_POST['settings'][$key]);
         }
+        if (($pairs['deepseek.key'] ?? '') === '') {
+            unset($pairs['deepseek.key']);
+        }
+        if (($_POST['clear_deepseek_key'] ?? '') === '1') {
+            $this->verifySettingsToken('deepseek_csrf');
+            $pairs['deepseek.key'] ??= '';
+        }
         if (isset($pairs['data.adjust']) && !in_array($pairs['data.adjust'], ['qfq', 'hfq', 'raw', 'none', 'bfq', '0', '1', '2'], true)) {
             throw new \InvalidArgumentException('请选择有效的复权方式');
         }
@@ -666,7 +689,7 @@ final class Controller
             }
         }
         if (isset($_POST['dingtalk'])) {
-            $this->verifyDingTalkToken();
+            $this->verifySettingsToken('dingtalk_csrf');
             $pairs += $this->dingTalkSettings($_POST['dingtalk']);
         }
         $this->settings->setMany($pairs);
@@ -712,7 +735,7 @@ final class Controller
         } else {
             exec(escapeshellarg($php) . ' ' . escapeshellarg($script) . ' ' . $arg . ' >> ' . escapeshellarg($log) . ' 2>&1 &');
         }
-        flash_set('已在后台启动数据管道：' . $arg . '。可稍后刷新日志。');
+        flash_set('已在后台启动数据管道：' . $arg . '。进度见操作日志。');
     }
 
     private function recalc(): void
@@ -728,20 +751,28 @@ final class Controller
         flash_set($result['ok'] ? '测试消息已发送' : ('发送失败：' . ($result['error'] ?? '')), $result['ok'] ? 'ok' : 'err');
     }
 
-    private function verifyDingTalkToken(): void
+    private function verifySettingsToken(string $name): void
     {
-        $token = $_POST['dingtalk_csrf'] ?? null;
-        if (!is_string($token) || empty($_SESSION['dingtalk_csrf']) || !hash_equals($_SESSION['dingtalk_csrf'], $token)) {
+        $token = $_POST[$name] ?? null;
+        if (!is_string($token) || empty($_SESSION[$name]) || !hash_equals($_SESSION[$name], $token)) {
             throw new \InvalidArgumentException('页面令牌已过期，请刷新后重试');
         }
     }
 
     private function testDingTalk(): void
     {
-        $this->verifyDingTalkToken();
+        $this->verifySettingsToken('dingtalk_csrf');
         $result = (new DingTalk($this->db, $this->settings))->sendTest();
         app_logger()->write('push', 'dingtalk_test', $result['ok'] ? 'ok' : 'error', $result['error'] ?? '钉钉测试消息已发送');
         flash_set($result['ok'] ? '钉钉测试消息已发送' : '钉钉测试失败：' . $result['error'], $result['ok'] ? 'ok' : 'err');
+    }
+
+    private function testDeepSeek(): void
+    {
+        $this->verifySettingsToken('deepseek_csrf');
+        $result = (new Narrator($this->db, $this->settings))->testConnection();
+        app_logger()->write('ai', 'deepseek_test', $result['ok'] ? 'ok' : 'error', $result['message']);
+        flash_set($result['message'], $result['ok'] ? 'ok' : 'err');
     }
 
     private function backup(): void

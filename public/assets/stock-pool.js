@@ -1,23 +1,28 @@
-const stockBulkForm = document.getElementById('stock-bulk-form');
-const stockSelectAll = document.getElementById('stock-select-all');
-const stockCheckboxes = Array.from(document.querySelectorAll('input[form="stock-bulk-form"][name="codes[]"]'));
-const stockBulkButtons = stockBulkForm.querySelectorAll('button[name="enabled"]');
-const stockSelectedCount = stockBulkForm.querySelector('[data-stock-count]');
+const stockCheckboxSelector = 'input[form="stock-bulk-form"][name="codes[]"]';
 
 function updateStockSelection() {
-  const selected = stockCheckboxes.filter((checkbox) => checkbox.checked).length;
-  stockSelectAll.checked = selected > 0 && selected === stockCheckboxes.length;
-  stockSelectAll.indeterminate = selected > 0 && selected < stockCheckboxes.length;
-  stockBulkButtons.forEach((button) => { button.disabled = selected === 0; });
-  stockSelectedCount.value = `已选 ${selected} 只`;
+  const form = document.getElementById('stock-bulk-form');
+  const all = document.getElementById('stock-select-all');
+  if (!form || !all) return;
+  const checkboxes = document.querySelectorAll(stockCheckboxSelector);
+  const selected = document.querySelectorAll(`${stockCheckboxSelector}:checked`).length;
+  all.disabled = checkboxes.length === 0;
+  all.checked = selected > 0 && selected === checkboxes.length;
+  all.indeterminate = selected > 0 && selected < checkboxes.length;
+  form.querySelectorAll('button[name="enabled"]').forEach((button) => { button.disabled = selected === 0; });
+  const count = form.querySelector('[data-stock-count]');
+  count.hidden = false;
+  count.value = `已选 ${selected} 只`;
 }
 
-stockSelectAll.disabled = stockCheckboxes.length === 0;
-stockSelectAll.addEventListener('change', () => {
-  stockCheckboxes.forEach((checkbox) => { checkbox.checked = stockSelectAll.checked; });
+document.addEventListener('change', (event) => {
+  const field = event.target;
+  if (field.id === 'stock-select-all') {
+    document.querySelectorAll(stockCheckboxSelector).forEach((checkbox) => { checkbox.checked = field.checked; });
+  } else if (!field.matches(stockCheckboxSelector)) {
+    return;
+  }
   updateStockSelection();
 });
-stockCheckboxes.forEach((checkbox) => checkbox.addEventListener('change', updateStockSelection));
-stockSelectedCount.hidden = false;
-updateStockSelection();
 window.addEventListener('pageshow', updateStockSelection);
+updateStockSelection();
