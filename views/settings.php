@@ -1,0 +1,106 @@
+<?php $s = $settings; $val = static fn (string $k, string $d = ''): string => (string) ($s->get($k, $d) ?? $d); ?>
+<form method="post" class="settings">
+  <input type="hidden" name="action" value="save_settings">
+  <input type="hidden" name="back" value="index.php?page=settings&date=<?= e($asOf) ?>&scope=<?= e($scope) ?>">
+  <section class="panel">
+    <header><h2>数据源</h2></header>
+    <label>来源
+      <select name="settings[data.source]">
+        <?php foreach (['auto' => '自动（行情用东财，有 Token 时估值走 Tushare）', 'eastmoney' => '东财', 'tushare' => 'Tushare'] as $k => $label): ?>
+          <option value="<?= e($k) ?>" <?= $val('data.source', 'auto') === $k ? 'selected' : '' ?>><?= e($label) ?></option>
+        <?php endforeach; ?>
+      </select>
+    </label>
+    <label>复权<input name="settings[data.adjust]" value="<?= e($val('data.adjust', 'qfq')) ?>"></label>
+    <label>Tushare Token<input name="settings[data.tushare_token]" value="<?= e($val('data.tushare_token')) ?>" autocomplete="off"></label>
+  </section>
+  <section class="panel">
+    <header><h2>飞书</h2></header>
+    <label>Webhook<input name="settings[feishu.webhook]" value="<?= e($val('feishu.webhook')) ?>"></label>
+    <label>Secret<input name="settings[feishu.secret]" value="<?= e($val('feishu.secret')) ?>" autocomplete="off"></label>
+    <label class="check"><input type="checkbox" name="settings[feishu.push_executable]" <?= $s->enabled('feishu.push_executable', true) ? 'checked' : '' ?>> 可执行信号</label>
+    <label class="check"><input type="checkbox" name="settings[feishu.push_observe]" <?= $s->enabled('feishu.push_observe') ? 'checked' : '' ?>> 观察信号</label>
+    <label class="check"><input type="checkbox" name="settings[feishu.push_daily]" <?= $s->enabled('feishu.push_daily', true) ? 'checked' : '' ?>> 每日摘要</label>
+    <label class="check"><input type="checkbox" name="settings[feishu.push_risk]" <?= $s->enabled('feishu.push_risk', true) ? 'checked' : '' ?>> 组合预警</label>
+    <label class="check"><input type="checkbox" name="settings[feishu.merge]" <?= $s->enabled('feishu.merge', true) ? 'checked' : '' ?>> 合并为一条</label>
+  </section>
+  <section class="panel">
+    <header><h2>DeepSeek 叙述</h2></header>
+    <label>API Key<input name="settings[deepseek.key]" value="<?= e($val('deepseek.key')) ?>" autocomplete="off"></label>
+    <label>模型<input name="settings[deepseek.model]" value="<?= e($val('deepseek.model', 'deepseek-chat')) ?>"></label>
+    <label class="check"><input type="checkbox" name="settings[deepseek.enabled]" <?= $s->enabled('deepseek.enabled') ? 'checked' : '' ?>> 启用。失败时用本地模板，推送不中断</label>
+  </section>
+  <section class="panel">
+    <header><h2>策略参数</h2></header>
+    <?php
+    $fields = [
+        'strategy.ma_trend' => '趋势均线', 'strategy.ma_mid' => '中期均线', 'strategy.ma_pullback' => '回踩均线', 'strategy.ma_short' => '短均线',
+        'strategy.rsi_low' => 'RSI 低阈值', 'strategy.rsi_high' => 'RSI 高阈值', 'strategy.atr_stop' => '止损 ATR 倍数',
+        'strategy.k_weak' => '弱档区间系数', 'strategy.k_strong' => '强档区间系数', 'strategy.cooldown' => '冷却交易日',
+        'strategy.quality_min' => '推送质量分门槛', 'strategy.position_cap' => '单票上限', 'strategy.position_floor' => '单票下限',
+        'strategy.kelly_p' => '冷启动胜率', 'strategy.kelly_b' => '冷启动盈亏比', 'strategy.trail_dd' => '高点回撤',
+        'strategy.day_dd' => '单日组合阈值', 'strategy.month_dd' => '月度组合阈值', 'strategy.vol_low' => '低波动分位', 'strategy.vol_high' => '高波动分位',
+        'strategy.pb_block' => '禁止买入的 PB 分位', 'strategy.pb_bonus' => '低估加分分位',
+    ];
+    foreach ($fields as $key => $label): ?>
+      <label><?= e($label) ?><input name="settings[<?= e($key) ?>]" value="<?= e($val($key)) ?>"></label>
+    <?php endforeach; ?>
+  </section>
+  <section class="panel">
+    <header><h2>成本假设</h2></header>
+    <?php foreach (['cost.commission' => '佣金', 'cost.stamp' => '印花税', 'cost.slippage' => '滑点', 'cost.impact' => '冲击', 'cost.limit_pct' => '涨跌停幅度'] as $key => $label): ?>
+      <label><?= e($label) ?><input name="settings[<?= e($key) ?>]" value="<?= e($val($key)) ?>"></label>
+    <?php endforeach; ?>
+  </section>
+  <button class="btn" type="submit">保存配置</button>
+</form>
+<section class="panel actions">
+  <header><h2>手动任务</h2></header>
+  <form method="post" class="inline"><input type="hidden" name="action" value="run_pipeline"><input type="hidden" name="steps" value="all"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">后台拉取并计算</button></form>
+  <form method="post" class="inline"><input type="hidden" name="action" value="run_pipeline"><input type="hidden" name="steps" value="demo,factors,signals,narrative,health"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">写入演示行情并计算</button></form>
+  <form method="post" class="inline"><input type="hidden" name="action" value="recalc"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">仅重算指标与信号</button></form>
+  <form method="post" class="inline"><input type="hidden" name="action" value="test_push"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">测试飞书</button></form>
+  <form method="post" class="inline"><input type="hidden" name="action" value="backup"><input type="hidden" name="back" value="index.php?page=settings"><button class="btn ghost">导出 SQL</button></form>
+  <?php if ($status): ?><p class="muted">管道状态：<?= e($status['state'] ?? '') ?> · <?= e($status['at'] ?? '') ?></p><?php endif; ?>
+</section>
+<section class="panel">
+  <header><h2>股票池</h2></header>
+  <form method="post" class="inline">
+    <input type="hidden" name="action" value="stock_save">
+    <input type="hidden" name="back" value="index.php?page=settings">
+    <input name="ts_code" placeholder="601398.SH">
+    <input name="name" placeholder="名称">
+    <select name="board_type"><option>国有大行</option><option>股份行</option><option>城商行</option><option>农商行</option></select>
+    <button class="btn ghost">添加</button>
+  </form>
+  <div class="table-wrap">
+  <table class="grid">
+    <thead><tr><th>代码</th><th>名称</th><th>类型</th><th>启用</th></tr></thead>
+    <tbody>
+    <?php foreach ($stocks as $stock): if ((int) $stock['is_index'] === 1) continue; ?>
+      <tr>
+        <td class="num"><?= e($stock['ts_code']) ?></td>
+        <td><?= e($stock['name']) ?></td>
+        <td><?= e($stock['board_type']) ?></td>
+        <td>
+          <form method="post">
+            <input type="hidden" name="action" value="stock_toggle">
+            <input type="hidden" name="code" value="<?= e($stock['ts_code']) ?>">
+            <input type="hidden" name="back" value="index.php?page=settings">
+            <button class="btn ghost"><?= (int) $stock['enabled'] === 1 ? '启用' : '停用' ?></button>
+          </form>
+        </td>
+      </tr>
+    <?php endforeach; ?>
+    </tbody>
+  </table>
+  </div>
+</section>
+<section class="panel">
+  <header><h2>操作日志</h2></header>
+  <ul class="timeline">
+    <?php foreach ($logs as $log): ?>
+      <li><b class="num"><?= e($log['created_at']) ?></b> <?= e($log['category']) ?>/<?= e($log['action']) ?> · <?= e($log['result']) ?> <span class="muted"><?= e($log['detail']) ?></span></li>
+    <?php endforeach; ?>
+  </ul>
+</section>
