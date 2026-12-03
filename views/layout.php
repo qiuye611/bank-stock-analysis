@@ -32,7 +32,6 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title) ?> · 银行股波段研究</title>
 <meta name="description" content="银行股波段条件的研究记录，价格带与信号由本地规则计算，不构成投资建议。">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400&family=IBM+Plex+Mono:wght@400;500&display=swap">
 <link rel="stylesheet" href="assets/app.css">
 </head>
 <body>
