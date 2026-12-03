@@ -62,6 +62,7 @@ if (!$data) {
   </div>
   <?php foreach ($data['strategies'] as $item): if (empty($item['groups'])) continue; ?>
     <h3><?= e($item['label']) ?> · 入场状态</h3>
+    <div class="table-wrap">
     <table class="grid">
       <thead><tr><th>状态</th><th>次数</th><th>胜率</th><th>盈亏比</th><th>平均盈亏%</th><th>备注</th></tr></thead>
       <tbody>
@@ -77,6 +78,7 @@ if (!$data) {
       <?php endforeach; ?>
       </tbody>
     </table>
+    </div>
   <?php endforeach; ?>
   <p><a href="index.php?page=api&action=export&id=<?= (int) $result['id'] ?>">导出 CSV</a></p>
   <script type="application/json" id="equity-data"><?= json_encode(array_map(static function ($item) {
@@ -84,6 +86,7 @@ if (!$data) {
   }, $data['strategies']), JSON_UNESCAPED_UNICODE) ?></script>
 <?php endif; ?>
 <?php if (!empty($data['summary'])): ?>
+  <div class="table-wrap">
   <table class="grid">
     <thead><tr><th>档位</th><th>触及率</th><th>守住率</th><th>触及次数</th><th>备注</th></tr></thead>
     <tbody>
@@ -98,6 +101,7 @@ if (!$data) {
     <?php endforeach; ?>
     </tbody>
   </table>
+  </div>
   <?php if (!empty($data['evaluation'])): ?><p class="muted">用档位生成后的下一交易日检验触及。</p><?php endif; ?>
   <p class="muted">守住：支撑被触及后第 <?= (int) ($data['hold_days'] ?? 5) ?> 日收盘仍不低于该档，压力则不高于该档。止损档显示击穿后继续下跌的比例。</p>
 <?php endif; ?>

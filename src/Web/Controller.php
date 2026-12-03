@@ -492,7 +492,7 @@ final class Controller
                 'close' => (float) $row['close'],
             ];
             $up = isset($row['pct_chg']) ? (float) $row['pct_chg'] >= 0 : ((float) $row['close'] >= (float) $row['open']);
-            $volume[] = ['time' => $time, 'value' => (float) $row['volume'], 'color' => $up ? 'rgba(229,62,62,0.7)' : 'rgba(56,161,105,0.7)'];
+            $volume[] = ['time' => $time, 'value' => (float) $row['volume'], 'color' => $up ? 'rgba(40,112,82,0.65)' : 'rgba(164,68,73,0.65)'];
             if (isset($row['ma20']) && $row['ma20'] !== null) {
                 $ma20[] = ['time' => $time, 'value' => (float) $row['ma20']];
             }
@@ -509,7 +509,7 @@ final class Controller
                 $macd[] = [
                     'time' => $time,
                     'value' => (float) $row['macd_hist'],
-                    'color' => (float) $row['macd_hist'] >= 0 ? 'rgba(229,62,62,0.8)' : 'rgba(56,161,105,0.8)',
+                    'color' => (float) $row['macd_hist'] >= 0 ? 'rgba(40,112,82,0.75)' : 'rgba(164,68,73,0.75)',
                 ];
             }
         }
@@ -518,7 +518,7 @@ final class Controller
             $markers[] = [
                 'time' => $signal['trade_date'],
                 'position' => $signal['direction'] === 'buy' ? 'belowBar' : 'aboveBar',
-                'color' => $signal['direction'] === 'buy' ? '#E53E3E' : '#38A169',
+                'color' => $signal['direction'] === 'buy' ? '#287052' : '#A44449',
                 'shape' => $signal['direction'] === 'buy' ? 'arrowUp' : ($signal['direction'] === 'stop' ? 'circle' : 'arrowDown'),
                 'text' => direction_label((string) $signal['direction']) . ' ' . grade_label((string) $signal['grade']),
             ];
@@ -527,7 +527,7 @@ final class Controller
             $markers[] = [
                 'time' => $div['ex_date'],
                 'position' => 'aboveBar',
-                'color' => '#D69E2E',
+                'color' => '#596779',
                 'shape' => 'square',
                 'text' => '除权 ' . n(num_or_null($div['dps']), 3),
             ];
@@ -543,13 +543,13 @@ final class Controller
             'macd' => $macd,
             'markers' => $markers,
             'levels' => $levels ? [
-                ['price' => (float) $levels['strong_support'], 'title' => '强支撑', 'color' => '#9B2C2C', 'style' => 0, 'width' => 2],
-                ['price' => (float) $levels['weak_support'], 'title' => '弱支撑', 'color' => '#FC8181', 'style' => 0, 'width' => 1],
-                ['price' => (float) $levels['pivot'], 'title' => '分水岭', 'color' => '#D69E2E', 'style' => 2, 'width' => 1],
-                ['price' => (float) $levels['weak_resistance'], 'title' => '弱压力', 'color' => '#9AE6B4', 'style' => 0, 'width' => 1],
-                ['price' => (float) $levels['strong_resistance'], 'title' => '强压力', 'color' => '#276749', 'style' => 0, 'width' => 2],
-                ['price' => (float) $levels['take_profit'], 'title' => '止盈参考', 'color' => '#DD6B20', 'style' => 1, 'width' => 1],
-                ['price' => (float) $levels['stop_loss'], 'title' => '止损参考', 'color' => '#718096', 'style' => 1, 'width' => 1],
+                ['price' => (float) $levels['strong_support'], 'title' => '强支撑', 'color' => '#287052', 'style' => 0, 'width' => 2],
+                ['price' => (float) $levels['weak_support'], 'title' => '弱支撑', 'color' => '#56866F', 'style' => 0, 'width' => 1],
+                ['price' => (float) $levels['pivot'], 'title' => '分水岭', 'color' => '#304E71', 'style' => 2, 'width' => 1],
+                ['price' => (float) $levels['weak_resistance'], 'title' => '弱压力', 'color' => '#AF686D', 'style' => 0, 'width' => 1],
+                ['price' => (float) $levels['strong_resistance'], 'title' => '强压力', 'color' => '#A44449', 'style' => 0, 'width' => 2],
+                ['price' => (float) $levels['take_profit'], 'title' => '止盈参考', 'color' => '#287052', 'style' => 1, 'width' => 1],
+                ['price' => (float) $levels['stop_loss'], 'title' => '止损参考', 'color' => '#A44449', 'style' => 1, 'width' => 1],
             ] : [],
         ];
     }

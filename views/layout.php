@@ -32,18 +32,19 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title><?= e($title) ?> · 银行股波段研究</title>
 <meta name="description" content="银行股波段条件的研究记录，价格带与信号由本地规则计算，不构成投资建议。">
-<link rel="stylesheet" href="assets/app.css">
+<link rel="stylesheet" href="assets/app.css?v=20261203-1">
 </head>
 <body>
 <div class="shell">
-<aside class="side">
+<aside class="side" id="site-sidebar">
   <div class="brand">
     <strong>银行波段研究</strong>
     <span>条件触发，可复现</span>
   </div>
   <nav>
     <?php foreach ($nav as $key => $item): ?>
-      <a class="<?= $page === $key ? 'active' : '' ?>" href="<?= e($href($key)) ?>">
+      <a class="<?= $page === $key ? 'active' : '' ?>" href="<?= e($href($key)) ?>"<?= $page === $key ? ' aria-current="page"' : '' ?>>
+        <svg class="ui-icon" aria-hidden="true"><use href="assets/lucide.svg#<?= e($key) ?>"></use></svg>
         <b><?= e($item[0]) ?></b>
         <small><?= e($item[1]) ?></small>
       </a>
@@ -68,8 +69,12 @@ $href = static function (string $target, array $extra = []) use ($qbase): string
           <?php endforeach; ?>
         </select>
       </label>
-      <button class="btn ghost menu-btn" type="button" id="nav-toggle">目录</button>
-      <button class="btn ghost" type="submit">应用</button>
+      <button class="btn ghost menu-btn" type="button" id="nav-toggle" aria-controls="site-sidebar">
+        <svg class="ui-icon menu-icon-close" aria-hidden="true"><use href="assets/lucide.svg#menu-close"></use></svg>
+        <svg class="ui-icon menu-icon-open" aria-hidden="true"><use href="assets/lucide.svg#menu-open"></use></svg>
+        目录
+      </button>
+      <button class="btn" type="submit">应用</button>
     </form>
   </header>
   <?php if ($flash): ?>

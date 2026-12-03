@@ -10,6 +10,7 @@
         <button class="btn ghost">查看</button>
       </form>
     </header>
+    <div class="table-wrap">
     <table class="grid">
       <thead><tr><th>股票</th><th>登记日</th><th>除权日</th><th>每股分红</th><th>发放日</th><th>窗口</th></tr></thead>
       <tbody>
@@ -27,6 +28,7 @@
       <?php endforeach; ?>
       </tbody>
     </table>
+    </div>
     <?php if (!$rows): ?><div class="empty">这个月没有分红记录。</div><?php endif; ?>
     <form class="form compact" method="post">
       <h3>补录</h3>
